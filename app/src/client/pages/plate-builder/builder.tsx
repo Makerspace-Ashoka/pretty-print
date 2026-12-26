@@ -60,6 +60,7 @@ import { matrixOf } from "@shared/geometry/placement";
 import { plateReach } from "@shared/geometry/reach";
 import type { Quat, Vec2, Vec3 } from "@shared/geometry/types";
 
+import { keptKey, loadKept, saveKept } from "./kept-filaments";
 import { bestFilament, loadRemembered, modelColour, mustPickFilament, saveRemembered, startChoices, type Choices, type Printer } from "./choices";
 import { keepTowerOnBed, towerBox, towerHits } from "./prime-tower";
 import {
@@ -275,9 +276,14 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
   const paintsColour = (key: string) => canPaintColour(printerOf(key), viewFor(printerOf(key).code));
   // Where each plate starts: an edited one keeps its own boxes, then the printer's other loaded places; a new one
   // gets a box per filament the printer holds, each part on the one nearest its colour.
-  const [opening] = useState<Record<string, { filaments: PlateFilament[]; base: Record<string, number>; slotMap?: Map<number, number> }>>(() =>
-    Object.fromEntries(
+  // A new plate's boxes as they were set up before a reload, for the printer they were set up for.
+  const keptAt = useMemo(() => (editing ? null : keptKey(userId, start.tabs.flatMap((t) => t.parts.map((p) => p.id)))), []);
+  const [opening] = useState<Record<string, { filaments: PlateFilament[]; base: Record<string, number>; slotMap?: Map<number, number> }>>(() => {
+    const kept = loadKept(keptAt);
+    return Object.fromEntries(
       tabs.map((t) => {
+        const k = kept?.[t.key];
+        if (k && k.printerCode === printerOf(t.key).code) return [t.key, { filaments: k.filaments, base: k.base }];
         if (t.filaments?.length) {
           const printer = printerOf(t.key);
           const view = viewFor(printer.code);
@@ -295,8 +301,8 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
         });
         return [t.key, startPalette(printer, viewFor(printer.code), asked, t.material, profile)];
       }),
-    ),
-  );
+    );
+  });
   const [filaments, setFilaments] = useState<Record<string, PlateFilament[]>>(() => Object.fromEntries(Object.entries(opening).map(([key, o]) => [key, o.filaments])));
   const setFilamentsOf = (key: string, list: PlateFilament[]) => setFilaments((all) => ({ ...all, [key]: list }));
   /** The colour each slot is drawn in on this tab, slot 1 first; a one-colour plate's as its settings say (see drawColour). */
@@ -329,6 +335,12 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
       }),
     ),
   );
+  // Keep a new plate's boxes, and which box each part prints in, for a reload.
+  useEffect(() => {
+    if (!keptAt) return;
+    const baseOf = (key: string) => Object.fromEntries(Object.entries(layouts[key]?.paint ?? {}).flatMap(([id, p]) => (p.colour?.base ? [[id, p.colour.base]] : [])));
+    saveKept(keptAt, Object.fromEntries(tabs.flatMap((t) => (filaments[t.key]?.length ? [[t.key, { printerCode: printerOf(t.key).code, filaments: filaments[t.key]!, base: baseOf(t.key) }]] : []))));
+  }, [keptAt, filaments, layouts, choices, tabs]);
   // Spots for copies without one, once a tab's models have all loaded (or the one holding it up is removed).
   useEffect(() => replaceAll((l, key) => settle(l, models, bedOf(key))), [loaded, layouts, replaceAll]);
 
