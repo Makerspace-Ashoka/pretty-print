@@ -483,20 +483,17 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
   };
 
   /**
-   * Box `slot` in another material: from the loaded spool of it nearest the box's colour that no other box
-   * prints from and that keeps one kind per nozzle; else in that colour (an empty box: the material's first),
-   * tied to no spool.
+   * Box `slot` in another material, picked by its profile: in the box's colour as near as the material has it
+   * (an empty box: the material's first), tied to no spool, on a nozzle that keeps one kind per nozzle.
    */
   const boxAs = (slot: number, material: string): PlateFilament => {
     const list = filaments[tab] ?? [];
     const box = list[slot - 1];
     const own = box && !isEmptyBox(box) ? box : null;
-    const others = list.filter((_, i) => i !== slot - 1);
     const inUse = usedOf(tab).flatMap((s) => (s !== slot && list[s - 1] && !isEmptyBox(list[s - 1]!) ? [list[s - 1]!] : []));
     const hex = own?.colourHex ?? filamentById(material)?.colours[0]?.hex ?? "#2b2b2b";
     const loaded = loadedHere();
-    const spool = nearestSpool(spoolsHere(tab), material, hex, (sp) => !others.some((f) => fromSpool(f, sp)) && !spoolClash(inUse, sp, nozzleName, singleHere));
-    if (spool) return spoolFilament(loaded, spool, material);
+    // Picked by profile, not from the AMS: it is tied to no spool (a click on the box ties it to one), on a nozzle that takes the kind.
     const name = own && colourOf(material, own.colourName) ? own.colourName : paletteName(material, hex);
     const profile = bestFilament(loaded, material, colourOf(material, name)?.id ?? null);
     return { ...looseFilament(material, name, hex, profile), extruder: looseExtruder(inUse, material, hex, spoolsHere(tab), singleHere) };
