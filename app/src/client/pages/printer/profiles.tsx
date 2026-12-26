@@ -296,7 +296,7 @@ function ProfileRow({ code, profile, onEdit, onConfirm }: { code: string; profil
             }}
             options={[
               ...left.map((c) => ({ value: c.id, label: c.name, lead: <Swatch hex={c.hex} /> })),
-              ...shared.map((c) => ({ value: c.id, label: c.name, hint: "Used on another printer", lead: <Swatch hex={c.stops && c.stops.length > 1 ? c.stops : c.hex} /> })),
+              ...shared.map((c) => ({ value: c.id, label: c.name, lead: <Swatch hex={c.stops && c.stops.length > 1 ? c.stops : c.hex} /> })),
               { value: CUSTOM, label: "Custom colour…", hint: "By hex code, or a gradient", lead: <span aria-hidden className="size-4 flex-none rounded-full bg-[conic-gradient(#e5383b,#ffd02e,#37b24d,#3b7dd8,#8e5bd0,#e5383b)] shadow-[0_0_0_1.5px_var(--color-ink)]" /> },
             ]}
           />
