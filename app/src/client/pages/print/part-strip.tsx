@@ -104,8 +104,8 @@ export function PartStrip({
         disabled={disabled}
         size={SIZE + 6}
         onBrowse={onBrowse}
+        onPast={onPast}
       />
-      {onPast && <AddTile over={false} disabled={disabled} size={SIZE + 6} onBrowse={onPast} past />}
     </div>
   );
 }

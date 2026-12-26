@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type Ref } from "react";
 
 import { Button } from "@client/ui/button";
+import { useMenu } from "@client/ui/context-menu";
+import { anchorFor } from "@client/ui/context-menu-logic";
 import { PixelIcon } from "@client/ui/pixel/icons";
 
 import { PlusDoodle } from "./doodles";
@@ -84,14 +86,17 @@ export function DropZone({ over, disabled, error, onBrowse, onPast }: { over: bo
       <span id="drop-what" className="block text-[0.95rem] text-quiet">
         STL, 3MF or STEP, anywhere on this page. Several at once is fine.
       </span>
-      <div className={`mt-4 flex flex-wrap justify-center gap-2 ${over ? "invisible" : ""}`}>
+      <div className={`mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 ${over ? "invisible" : ""}`}>
         <Button kind="main" icon="upload" onClick={onBrowse} disabled={disabled} aria-describedby={error ? "drop-error" : "drop-what"}>
           Upload files
         </Button>
         {onPast && (
-          <Button icon="clock" onClick={onPast} disabled={disabled}>
-            Use an earlier file
-          </Button>
+          <>
+            <span className="text-[0.9rem] text-quiet">or</span>
+            <Button icon="clock" onClick={onPast} disabled={disabled}>
+              Use an earlier file
+            </Button>
+          </>
         )}
       </div>
       {error && (
@@ -103,21 +108,36 @@ export function DropZone({ over, disabled, error, onBrowse, onPast }: { over: bo
   );
 }
 
-/** The last tile in the strip: more files, same as dropping them. */
-export function AddTile({ over, disabled, size, onBrowse, past }: { over: boolean; disabled?: boolean; size: number; onBrowse: () => void; past?: boolean }) {
+/**
+ * The last tile in the strip: more files, same as dropping them. Where files
+ * sent before can be used again (`onPast`), it asks which: upload or earlier.
+ */
+export function AddTile({ over, disabled, size, onBrowse, onPast }: { over: boolean; disabled?: boolean; size: number; onBrowse: () => void; onPast?: () => void }) {
+  const menu = useMenu();
   return (
     <button
       type="button"
       disabled={disabled}
-      onClick={onBrowse}
-      aria-label={past ? "Use an earlier file" : undefined}
+      aria-haspopup={onPast ? "menu" : undefined}
+      onClick={(e) =>
+        onPast
+          ? menu.open(
+              anchorFor(e.currentTarget.getBoundingClientRect()),
+              [
+                { label: "Upload files", icon: "upload", onSelect: onBrowse },
+                { label: "Use an earlier file", icon: "clock", onSelect: onPast },
+              ],
+              { label: "Add more", from: e.currentTarget },
+            )
+          : onBrowse()
+      }
       style={{ width: size, height: size }}
       className={`flex flex-none flex-col items-center justify-center gap-0.5 rounded-[12px_8px_14px_9px/9px_13px_8px_12px] border-2 border-dashed text-[0.74rem] font-semibold leading-tight transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
         over ? "border-text bg-done-wash text-text" : "border-[color-mix(in_srgb,var(--color-faint)_70%,var(--color-rule))] bg-link-wash/50 text-quiet hover:border-link hover:bg-link-wash hover:text-text"
       }`}
     >
-      {past ? <PixelIcon name="clock" size={18} /> : <PlusDoodle size={20} />}
-      {past ? "Earlier" : "Add more"}
+      <PlusDoodle size={20} />
+      Add more
     </button>
   );
 }
