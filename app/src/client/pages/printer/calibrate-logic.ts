@@ -10,7 +10,7 @@ import { colourDistance, family } from "@shared/tray-match";
  */
 
 /** The test the box starts on. */
-export const FIRST_TEST: CalibrationTest = "flow-coarse";
+export const FIRST_TEST: CalibrationTest = "flow-yolo";
 
 /** A tray holds something this profile can print: an empty one, or another material, can't. */
 export function trayBlock(tray: Pick<TrayView, "type">, profile: Pick<ProfileView, "filamentType"> | null): string | null {

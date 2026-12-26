@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
-import { cutMesh, topAbove, rangeProblem, valueCount, flowValues, bandValues, spreadValues, rewriteRetractions, rewrite3mfGcode, bedCentre, fixed } from "../src/calib.js";
+import { cutMesh, topAbove, rangeProblem, valueCount, yoloValues, bandValues, spreadValues, rewriteRetractions, rewrite3mfGcode, bedCentre, fixed } from "../src/calib.js";
 import { writePlate3mf } from "../src/mesh.js";
+import { buildCalibration } from "../src/calib.js";
 
 /** A box with an optional square hole through it (along Z), as an indexed mesh. */
 function box(w, h, d, hole = 0) {
@@ -102,16 +103,16 @@ test("topAbove: the first layer top strictly above a boundary", () => {
 });
 
 test("rangeProblem mirrors the app's rules", () => {
-  assert.equal(rangeProblem("flow-coarse", null), null);
-  assert.match(rangeProblem("flow-coarse", { start: 1, end: 2, step: 1 }), /no range/);
+  assert.equal(rangeProblem("flow-yolo", null), null);
+  assert.match(rangeProblem("flow-yolo", { start: 1, end: 2, step: 1 }), /no range/);
   assert.equal(rangeProblem("temp-tower", { start: 230, end: 190, step: null }), null);
   assert.match(rangeProblem("temp-tower", { start: 190, end: 230, step: null }), /hot/);
   assert.match(rangeProblem("temp-tower", { start: 232, end: 190, step: null }), /5 °C/);
   assert.match(rangeProblem("temp-tower", { start: 400, end: 190, step: null }), /between/);
-  assert.equal(rangeProblem("pa-tower", { start: 0, end: 0.1, step: 0.002 }), null);
-  assert.match(rangeProblem("pa-tower", { start: 0, end: 2, step: 0.001 }), /steps/);
-  assert.match(rangeProblem("pa-tower", { start: 0, end: 0.1, step: NaN }), /step/);
-  assert.match(rangeProblem("pa-tower", { start: 0, end: 0.1, step: 0.0001 }), /smallest/);
+  assert.equal(rangeProblem("pa-pattern", { start: 0, end: 0.1, step: 0.005 }), null);
+  assert.match(rangeProblem("pa-pattern", { start: 0, end: 0.1, step: 0.001 }), /steps/);
+  assert.match(rangeProblem("pa-pattern", { start: 0, end: 0.1, step: NaN }), /step/);
+  assert.match(rangeProblem("pa-pattern", { start: 0, end: 0.1, step: 0.0001 }), /smallest/);
   assert.match(rangeProblem("max-flow", { start: 5, end: 5, step: 1 }), /differ/);
   assert.match(rangeProblem("vfa", { start: 40, end: 200, step: "10" }), /step/);
   assert.equal(rangeProblem("input-shaping", { start: 15, end: 110, step: null }), null);
@@ -121,11 +122,11 @@ test("rangeProblem mirrors the app's rules", () => {
 
 test("value lists", () => {
   assert.equal(valueCount("temp-tower", { start: 230, end: 190 }), 9);
-  assert.equal(valueCount("pa-tower", { start: 0, end: 0.1, step: 0.002 }), 51);
-  const flow = flowValues(0.98, [0, 5, -5, 20, -20]);
-  assert.deepEqual(flow.map((v) => v.label), ["+20", "+5", "0", "\u22125", "\u221220"]);
-  assert.deepEqual(flow.map((v) => v.value), [1.176, 1.029, 0.98, 0.931, 0.784]);
-  assert.equal(flow[3].where, "block \u22125");
+  assert.equal(valueCount("pa-pattern", { start: 0, end: 0.1, step: 0.005 }), 21);
+  const flow = yoloValues(0.98, [0, 0.01, -0.01, 0.05, -0.005]);
+  assert.deepEqual(flow.map((v) => v.label), ["+0.05", "+0.01", "0", "\u22120.005", "\u22120.01"]);
+  assert.deepEqual(flow.map((v) => v.value), [1.03, 0.99, 0.98, 0.975, 0.97]);
+  assert.equal(flow[4].where, "block \u22120.01");
   const pa = bandValues({ start: 0, end: 0.1, step: 0.002 }, 3, 51);
   assert.equal(pa[3].label, "3 mm");
   assert.equal(pa[3].value, 0.006);
@@ -216,4 +217,33 @@ test("writePlate3mf: settings, layer ranges and custom G-code, escaped; nothing 
   assert.match(strFromU8(files["Metadata/layer_config_ranges.xml"]), /<range min_z="0" max_z="5"><option opt_key="outer_wall_speed">30&lt;<\/option>/);
   assert.match(strFromU8(files["Metadata/custom_gcode_per_layer.xml"]), /top_z="10.2" type="4" extruder="1" color="" extra="M104 S&quot;225&quot;"/);
   assert.throws(() => writePlate3mf([{ mesh, settings: { 'x"/><evil': "1" } }]), /setting name/);
+});
+
+test("pressure advance pattern: four layers of chevrons, one PA command per value, numbers on the tab", async () => {
+  const machine = { printable_area: ["0x0", "256x0", "256x256", "0x256"], nozzle_diameter: ["0.4"], gcode_flavor: ["klipper"], retraction_length: ["0.8"], z_hop: ["0.4"] };
+  const proc = { initial_layer_print_height: "0.2", layer_height: "0.2", outer_wall_speed: ["200"], outer_wall_acceleration: ["5000"], wall_loops: "2", brim_type: "auto_brim" };
+  const filament = { filament_flow_ratio: ["0.98"], filament_max_volumetric_speed: ["21"] };
+  const range = { start: 0, end: 0.1, step: 0.005 };
+  const built = await buildCalibration({ test: "pa-pattern", range, engine: "orca", machine, process: proc, filament, slot: 1, calibDir: "/tmp" });
+  assert.deepEqual(built.customGcodes.map((c) => c.topZ), [0.2, 0.4, 0.6, 0.8]);
+  assert.equal(built.values.length, 21);
+  assert.equal(built.values[2].value, 0.01);
+  assert.equal(built.values[2].where, "chevron 3 from the left");
+  assert.deepEqual(built.processOverrides, { wall_loops: "3", brim_type: "no_brim" });
+  // Every layer sets each value once (the first two layers also set the start before the frame and numbers; the last resets it).
+  const sets = built.customGcodes.map((c) => c.gcode.split("\n").filter((l) => l.startsWith("SET_PRESSURE_ADVANCE")).length);
+  assert.deepEqual(sets, [22, 22, 21, 22]);
+  assert.match(built.customGcodes[0].gcode, /SET_PRESSURE_ADVANCE ADVANCE=0\.1 ;/);
+  assert.ok(built.customGcodes[1].gcode.includes("SET_VELOCITY_LIMIT ACCEL=5000"));
+  // Nothing leaves the bed, and every extrusion is forward.
+  for (const c of built.customGcodes) {
+    for (const m of c.gcode.matchAll(/^G1 X(\S+) Y(\S+)/gm)) assert.ok(+m[1] > 0 && +m[1] < 256 && +m[2] > 0 && +m[2] < 256, m[0]);
+  }
+  // The cube is four layers tall, inside the frame's left end.
+  const t = built.objects[0].transform;
+  assert.ok(t[12] > 0 && t[12] < 128);
+  const bambu = await buildCalibration({ test: "pa-pattern", range, engine: "bambu", machine: { ...machine, gcode_flavor: ["marlin"] }, process: proc, filament, slot: 1, calibDir: "/tmp" });
+  assert.match(bambu.customGcodes[0].gcode, /^M900 K0\.005 L1000 M10 ;/m);
+  await assert.rejects(buildCalibration({ test: "pa-pattern", range: { start: 0, end: 0.049, step: 0.001 }, engine: "orca", machine: { ...machine, printable_area: ["0x0", "180x0", "180x180", "0x180"] }, process: proc, filament, slot: 1, calibDir: "/tmp" }), /too wide/);
+  await assert.rejects(buildCalibration({ test: "pa-pattern", range, engine: "orca", machine: { ...machine, use_relative_e_distances: "0" }, process: proc, filament, slot: 1, calibDir: "/tmp" }), /relative/);
 });

@@ -77,7 +77,7 @@ describe.skipIf(!url)("calibration routes (database)", () => {
         printerId: printer.id,
         profileId,
         colourId,
-        test: "flow-coarse",
+        test: "flow-yolo",
         values: [-20, -10, 0, 10, 20].map((n) => ({ label: `${n > 0 ? "+" : ""}${n}`, value: 1 + n / 100, where: `block ${n}` })),
         status: "printed",
         createdBy: who.admin,
@@ -104,7 +104,7 @@ describe.skipIf(!url)("calibration routes (database)", () => {
       body: json === undefined ? undefined : JSON.stringify(json),
     });
   const start = (over: Record<string, unknown> = {}, on = code) =>
-    call("admin", "POST", `/printers/${on}/calibrations`, { test: "flow-coarse", profileId, colourId: null, range: null, tray: null, extruder: null, ...over });
+    call("admin", "POST", `/printers/${on}/calibrations`, { test: "flow-yolo", profileId, colourId: null, range: null, tray: null, extruder: null, ...over });
 
   it("answers 401 signed out, and 404 to a member and a maker", async () => {
     for (const [method, p] of [["GET", `/printers/${code}/calibrations`], ["POST", `/printers/${code}/calibrations`], ["POST", `/printers/${code}/calibrations/${runId}/result`], ["GET", `/printers/${code}/calibrations/${runId}/progress`]] as const) {
@@ -118,7 +118,7 @@ describe.skipIf(!url)("calibration routes (database)", () => {
     expect(res.status).toBe(200);
     const list = await res.json();
     expect(list).toHaveLength(1);
-    expect(list[0]).toMatchObject({ id: runId, test: "flow-coarse", printerCode: code, profileName: "PLA calib", colourId, colourName: "Red", status: "printed", createdBy: "Calib admin" });
+    expect(list[0]).toMatchObject({ id: runId, test: "flow-yolo", printerCode: code, profileName: "PLA calib", colourId, colourName: "Red", status: "printed", createdBy: "Calib admin" });
     expect(JSON.stringify(list)).not.toMatch(/outputPath|accessCode/);
     expect(await (await call("admin", "GET", `/printers/${otherCode}/calibrations`)).json()).toEqual([]);
     expect((await call("admin", "GET", "/printers/M-ZZZZZ/calibrations")).status).toBe(404);
@@ -128,18 +128,18 @@ describe.skipIf(!url)("calibration routes (database)", () => {
     for (const bad of [{ extra: 1 }, { test: "nope" }, { profileId: "not-a-uuid" }, { colourId: "red" }, { tray: 256 }, { tray: 1.5 }, { extruder: 2 }, { range: { start: 1, end: 2, step: 1, more: 1 } }, { range: { start: Number.NaN, end: 2, step: 1 } }, { range: { start: 1e9, end: 2, step: 1 } }]) {
       expect((await start(bad)).status, JSON.stringify(bad)).toBe(400);
     }
-    expect((await call("admin", "POST", `/printers/${code}/calibrations`, { test: "flow-coarse" })).status).toBe(400);
+    expect((await call("admin", "POST", `/printers/${code}/calibrations`, { test: "flow-yolo" })).status).toBe(400);
   });
 
   it("checks the range on the server too", async () => {
-    const res = await start({ test: "pa-tower", range: { start: 0, end: 5, step: 0.1 } });
+    const res = await start({ test: "pa-pattern", range: { start: 0, end: 5, step: 0.1 } });
     expect(res.status).toBe(400);
     expect((await res.json()).error).toMatch(/between 0 and 2/);
-    expect((await start({ test: "pa-tower", range: null })).status).toBe(400);
-    expect((await start({ test: "flow-coarse", range: { start: 0, end: 1, step: 0.1 } })).status).toBe(400);
+    expect((await start({ test: "pa-pattern", range: null })).status).toBe(400);
+    expect((await start({ test: "flow-yolo", range: { start: 0, end: 1, step: 0.1 } })).status).toBe(400);
     expect((await start({ test: "temp-tower", range: { start: 190, end: 230, step: null } })).status).toBe(400);
     // 0.0 to 2.0 in steps of 0.001 is far more than a print holds.
-    expect((await start({ test: "pa-tower", range: { start: 0, end: 2, step: 0.001 } })).status).toBe(400);
+    expect((await start({ test: "pa-pattern", range: { start: 0, end: 2, step: 0.001 } })).status).toBe(400);
   });
 
   it("refuses a test the printer does not offer", async () => {
@@ -175,7 +175,7 @@ describe.skipIf(!url)("calibration routes (database)", () => {
     const { db, schema } = m;
     const { eq } = await import("drizzle-orm");
     const [printer] = await db.select().from(schema.printers).where(eq(schema.printers.code, otherCode));
-    const row = { printerId: printer!.id, profileId: foreignProfileId, test: "flow-coarse", status: "slicing", createdBy: who.admin };
+    const row = { printerId: printer!.id, profileId: foreignProfileId, test: "flow-yolo", status: "slicing", createdBy: who.admin };
     await db.insert(schema.calibrations).values(row);
     await expect(db.insert(schema.calibrations).values({ ...row, status: "sending" })).rejects.toThrow();
     await db.insert(schema.calibrations).values({ ...row, status: "printing" });
@@ -191,7 +191,7 @@ describe.skipIf(!url)("calibration routes (database)", () => {
     const { db, schema } = m;
     const { eq } = await import("drizzle-orm");
     const [other] = await db.select().from(schema.printers).where(eq(schema.printers.code, otherCode));
-    const [waiting] = await db.insert(schema.calibrations).values({ printerId: other!.id, profileId: foreignProfileId, test: "flow-coarse", values: [{ label: "0", value: 1, where: "" }], status: "printing", createdBy: who.admin }).returning();
+    const [waiting] = await db.insert(schema.calibrations).values({ printerId: other!.id, profileId: foreignProfileId, test: "flow-yolo", values: [{ label: "0", value: 1, where: "" }], status: "printing", createdBy: who.admin }).returning();
     expect((await call("admin", "POST", `/printers/${otherCode}/calibrations/${waiting!.id}/result`, { index: 0 })).status).toBe(409);
   });
 
@@ -218,7 +218,7 @@ describe.skipIf(!url)("calibration routes (database)", () => {
     const [printer] = await db.select().from(schema.printers).where(eq(schema.printers.code, code));
     const [run] = await db
       .insert(schema.calibrations)
-      .values({ printerId: printer!.id, profileId, test: "pa-tower", range: { start: 0, end: 0.1, step: 0.002 }, values: [{ label: "0.040", value: 0.04, where: "8 mm" }], status: "printed", createdBy: who.admin })
+      .values({ printerId: printer!.id, profileId, test: "pa-pattern", range: { start: 0, end: 0.1, step: 0.002 }, values: [{ label: "0.040", value: 0.04, where: "8 mm" }], status: "printed", createdBy: who.admin })
       .returning();
     expect((await call("admin", "POST", `/printers/${code}/calibrations/${run!.id}/result`, { index: 0 })).status).toBe(200);
     const [profile] = await db.select().from(schema.printerProfiles).where(eq(schema.printerProfiles.id, profileId));

@@ -12,9 +12,9 @@
 import type { PrinterEngine } from "@shared/api";
 
 export const CALIBRATION_TESTS = [
-  "flow-coarse",
-  "flow-fine",
-  "pa-tower",
+  "flow-yolo",
+  "flow-yolo-fine",
+  "pa-pattern",
   "temp-tower",
   "max-flow",
   "retraction",
@@ -51,7 +51,7 @@ export type TestSpec = {
   /** What to look for once it has printed, shown with the result picker. */
   lookFor: string;
   reach: Reach;
-  /** Null: nothing to choose before sending (flow rate, the printer's own test). */
+  /** Null: nothing to choose before sending (YOLO flow, the printer's own test). */
   range: RangeSpec | null;
   /**
    * The filament setting the chosen value is saved to, or null when the result is only shown
@@ -63,33 +63,33 @@ export type TestSpec = {
 };
 
 export const TESTS: Record<CalibrationTest, TestSpec> = {
-  "flow-coarse": {
-    id: "flow-coarse",
-    name: "Flow rate, coarse",
-    blurb: "Nine blocks from −20% to +20% flow. Start here.",
-    lookFor: "The block whose top is smoothest, with no gaps and no ridges. Its number is on it.",
+  "flow-yolo": {
+    id: "flow-yolo",
+    name: "Flow rate, YOLO",
+    blurb: "Orca's YOLO test: eleven blocks from −0.05 to +0.05 on the saved flow ratio. Start here.",
+    lookFor: "The block whose top is smoothest, with no gaps between lines and no ridges. Its offset is on it.",
     reach: "all",
     range: null,
     saves: "filament_flow_ratio",
     sliced: true,
   },
-  "flow-fine": {
-    id: "flow-fine",
-    name: "Flow rate, fine",
-    blurb: "Ten blocks 1% apart, from 5% above the saved flow down. Run it after the coarse one.",
-    lookFor: "The block whose top is smoothest. Its number is on it.",
+  "flow-yolo-fine": {
+    id: "flow-yolo-fine",
+    name: "Flow rate, YOLO perfectionist",
+    blurb: "Sixteen blocks 0.005 apart, −0.04 to +0.035. Run it after the first one is saved.",
+    lookFor: "The block whose top is smoothest. Its offset is on it.",
     reach: "all",
     range: null,
     saves: "filament_flow_ratio",
     sliced: true,
   },
-  "pa-tower": {
-    id: "pa-tower",
-    name: "Pressure advance tower",
-    blurb: "A tower whose pressure advance rises every millimetre.",
-    lookFor: "The height where the corners are sharpest, with no bulge and no gap. Measure it from the bed.",
+  "pa-pattern": {
+    id: "pa-pattern",
+    name: "Pressure advance pattern",
+    blurb: "Orca's PA pattern: a row of chevrons, each printed with the next pressure advance value.",
+    lookFor: "The chevron with the sharpest corner, with no bulge and no gap at the tip. Count from the left; every other one has its value written above it.",
     reach: "all",
-    range: { unit: "", decimals: 3, min: 0, max: 2, step: true, minStep: 0.001, maxValues: 200 },
+    range: { unit: "", decimals: 4, min: 0, max: 2, step: true, minStep: 0.001, maxValues: 50 },
     saves: "pressure_advance",
     sliced: true,
   },
@@ -198,7 +198,7 @@ const BY_MATERIAL: Partial<Record<CalibrationTest, Record<string, Range>>> = {
 };
 const ANY: Partial<Record<CalibrationTest, Range>> = {
   "temp-tower": { start: 230, end: 190, step: null },
-  "pa-tower": { start: 0, end: 0.1, step: 0.002 },
+  "pa-pattern": { start: 0, end: 0.1, step: 0.005 },
   "max-flow": { start: 5, end: 20, step: 0.5 },
   retraction: { start: 0, end: 2, step: 0.1 },
   vfa: { start: 40, end: 200, step: 10 },

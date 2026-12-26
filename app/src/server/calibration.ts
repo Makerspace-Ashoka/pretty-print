@@ -157,7 +157,7 @@ export async function startCalibration(printer: Printer, user: User, input: Cali
   if (input.colourId && !colour) throw notFound();
 
   if (spec.id === "bambu-auto-pa" && !supportsAutoPa(printer.model)) {
-    throw new HttpError(501, `The ${printer.name} runs this test from a file Pretty Print can't build yet. Use the pressure advance tower instead.`);
+    throw new HttpError(501, `The ${printer.name} runs this test from a file Pretty Print can't build yet. Use the pressure advance pattern instead.`);
   }
   const link = printerCanTake(printer);
 

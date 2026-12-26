@@ -51,16 +51,16 @@ describe("trays and nozzles", () => {
 describe("range", () => {
   it("starts from the material's range, and parses what is typed", () => {
     expect(rangeText("temp-tower", "PETG")).toEqual({ start: "260", end: "230", step: "" });
-    expect(rangeText("flow-coarse", "PLA")).toEqual({ start: "", end: "", step: "" });
-    expect(parseRange("flow-coarse", { start: "", end: "", step: "" })).toBeNull();
-    expect(parseRange("pa-tower", { start: "0", end: "0.1", step: "0.002" })).toEqual({ start: 0, end: 0.1, step: 0.002 });
+    expect(rangeText("flow-yolo", "PLA")).toEqual({ start: "", end: "", step: "" });
+    expect(parseRange("flow-yolo", { start: "", end: "", step: "" })).toBeNull();
+    expect(parseRange("pa-pattern", { start: "0", end: "0.1", step: "0.002" })).toEqual({ start: 0, end: 0.1, step: 0.002 });
     expect(parseRange("temp-tower", { start: "230", end: "190", step: "5" })).toEqual({ start: 230, end: 190, step: null });
-    expect(Number.isNaN(parseRange("pa-tower", { start: "", end: "1", step: "0.1" })!.start)).toBe(true);
+    expect(Number.isNaN(parseRange("pa-pattern", { start: "", end: "1", step: "0.1" })!.start)).toBe(true);
   });
   it("counts steps only for a good range", () => {
-    expect(stepWords("pa-tower", { start: 0, end: 0.1, step: 0.005 })).toBe("21 steps");
+    expect(stepWords("pa-pattern", { start: 0, end: 0.1, step: 0.005 })).toBe("21 steps");
     expect(stepWords("temp-tower", { start: 230, end: 190, step: null })).toBe("9 steps");
-    expect(stepWords("pa-tower", { start: 0.1, end: 0, step: 0.005 })).toBeNull();
+    expect(stepWords("pa-pattern", { start: 0.1, end: 0, step: 0.005 })).toBeNull();
     expect(stepWords("input-shaping", { start: 15, end: 110, step: null })).toBeNull();
   });
   it("sends only the input's own fields", () => {
@@ -75,10 +75,10 @@ describe("runs", () => {
     { label: "0", value: 1, where: "block 0" },
   ];
   it("offers a pick for a printed run that saves, values for one that doesn't", () => {
-    expect(runAction({ status: "printed", test: "flow-coarse", values })).toBe("pick");
+    expect(runAction({ status: "printed", test: "flow-yolo", values })).toBe("pick");
     expect(runAction({ status: "printed", test: "vfa", values })).toBe("reference");
-    expect(runAction({ status: "printing", test: "flow-coarse", values })).toBeNull();
-    expect(runAction({ status: "saved", test: "flow-coarse", values })).toBeNull();
+    expect(runAction({ status: "printing", test: "flow-yolo", values })).toBeNull();
+    expect(runAction({ status: "saved", test: "flow-yolo", values })).toBeNull();
     expect(runAction({ status: "printed", test: "bambu-auto-pa", values: [] })).toBeNull();
   });
   it("names the saved value", () => {

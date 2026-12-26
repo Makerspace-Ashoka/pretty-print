@@ -23,6 +23,7 @@ import { unzipSync, zipSync, strFromU8, strToU8 } from "fflate";
 import { read3mfObjects, readMesh } from "./mesh.js";
 import { cutMesh } from "./cut.js";
 import { runCli } from "./cli.js";
+import { paPattern } from "./pa-pattern.js";
 
 export { cutMesh };
 
@@ -32,9 +33,9 @@ export { cutMesh };
 
 /** Range fields per test; null: nothing to choose. `orca`: only for printers sliced with Orca. */
 export const SPECS = {
-  "flow-coarse": { range: null },
-  "flow-fine": { range: null },
-  "pa-tower": { range: { unit: "", decimals: 3, min: 0, max: 2, step: true, minStep: 0.001, maxValues: 200 } },
+  "flow-yolo": { range: null },
+  "flow-yolo-fine": { range: null },
+  "pa-pattern": { range: { unit: "", decimals: 4, min: 0, max: 2, step: true, minStep: 0.001, maxValues: 50 } },
   "temp-tower": { range: { unit: "°C", decimals: 0, min: 180, max: 350, step: false, maxValues: 40 } },
   "max-flow": { range: { unit: "mm³/s", decimals: 1, min: 1, max: 80, step: true, minStep: 0.1, maxValues: 200 } },
   retraction: { range: { unit: "mm", decimals: 2, min: 0, max: 10, step: true, minStep: 0.05, maxValues: 200 } },
@@ -104,6 +105,13 @@ const num = (v, fallback) => {
 /** A filament value as the presets keep it: a list, one entry per nozzle variant the preset already has. */
 const like = (existing, value) => (Array.isArray(existing) && existing.length > 1 ? existing.map(() => String(value)) : [String(value)]);
 
+/** The bed's width and depth, from the machine's printable_area; null when it has none. */
+export function bedSize(machine) {
+  const points = (Array.isArray(machine?.printable_area) ? machine.printable_area : []).map((p) => String(p).split("x").map(Number)).filter((p) => p.length === 2 && p.every(Number.isFinite));
+  if (!points.length) return null;
+  return [0, 1].map((a) => Math.max(...points.map((p) => p[a])) - Math.min(...points.map((p) => p[a])));
+}
+
 /** The bed's middle, from the machine's printable_area ("0x0", "256x0", ...). */
 export function bedCentre(machine) {
   const points = (Array.isArray(machine?.printable_area) ? machine.printable_area : []).map((p) => String(p).split("x").map(Number)).filter((p) => p.length === 2 && p.every(Number.isFinite));
@@ -164,14 +172,14 @@ const bandsOf = (n, size = 1) => Array.from({ length: n }, (_, k) => k * size);
 // Values
 // ---------------------------------------------------------------------------
 
-/** "+5", "−3", "0": a flow offset in percent as the block says it. */
-export const offsetLabel = (offset) => (offset > 0 ? `+${offset}` : offset < 0 ? `${MINUS}${-offset}` : "0");
+/** "+0.01", "−0.005", "0": a YOLO block's flow offset as the print says it. */
+export const offsetLabel = (offset) => (offset > 0 ? `+${fixed(offset, 3)}` : offset < 0 ? `${MINUS}${fixed(-offset, 3)}` : "0");
 
-/** The flow-rate blocks' values: one per offset (percent), highest first, the flow each prints at. */
-export function flowValues(base, offsets) {
+/** The YOLO blocks' values, highest offset first: the flow ratio each printed (the saved one plus its offset). */
+export function yoloValues(base, offsets) {
   return [...offsets]
     .sort((a, b) => b - a)
-    .map((offset) => ({ label: offsetLabel(offset), value: rounded(base * (1 + offset / 100), 4), where: `block ${offsetLabel(offset)}` }));
+    .map((offset) => ({ label: offsetLabel(offset), value: rounded(base + offset, 4), where: `block ${offsetLabel(offset)}` }));
 }
 
 /** Values that change every millimetre: start + k·step for k = 0 … n−1. */
@@ -238,55 +246,134 @@ export function bambuProjectSettings() {
 // The tests
 // ---------------------------------------------------------------------------
 
-const FLOW_PROCESS = { ironing_type: "no ironing", top_surface_pattern: "monotonic", top_shell_layers: "5", bottom_shell_layers: "1", sparse_infill_density: "35%", wall_loops: "3" };
+/**
+ * Orca's YOLO flow test sets these on each block (Plater.cpp, adjust_settings_for_flowrate_calib). Keys a slicer
+ * does not know are left out, so Bambu Studio gets the same blocks without Orca's own extras.
+ */
+const YOLO_OBJECT = {
+  wall_loops: "1",
+  only_one_wall_top: "1",
+  thick_internal_bridges: "0",
+  enable_extra_bridge_layer: "disabled",
+  internal_bridge_density: "100%",
+  sparse_infill_density: "35%",
+  min_width_top_surface: "100%",
+  bottom_shell_layers: "2",
+  top_shell_layers: "5",
+  top_shell_thickness: "0",
+  bottom_shell_thickness: "0",
+  detect_thin_wall: "1",
+  filter_out_gap_fill: "0",
+  top_surface_pattern: "archimedeanchords",
+  infill_direction: "45",
+  solid_infill_direction: "135",
+  center_of_surface_pattern: "each_surface",
+  separated_infills: "0",
+  align_infill_direction_to_model: "1",
+  ironing_type: "no ironing",
+  seam_slope_type: "none",
+  gap_fill_target: "nowhere",
+  calib_flowrate_topinfill_special_order: "1",
+  top_surface_fill_order: "default",
+};
 
-/** Flow rate: ten or nine blocks, each with its own print_flow_ratio; the filament's own flow ratio is the base. */
-async function flowTest(ctx, fine) {
-  const file = path.join(ORCA_CALIB, "filament_flow", fine ? "flowrate-test-pass2.3mf" : "flowrate-test-pass1.3mf");
-  if (!fs.existsSync(file)) throw bad("This slicer does not have the flow rate model", 422);
+/**
+ * Flow rate, Orca's YOLO test: eleven blocks (sixteen in the perfectionist one) each printing the saved flow ratio
+ * plus a fixed amount, −0.05 … +0.05 (or −0.04 … +0.035 in 0.005 steps). The amount is on each block's top.
+ */
+async function yoloTest(ctx, fine) {
+  const file = path.join(ORCA_CALIB, "filament_flow", fine ? "Orca-LinearFlow_fine.3mf" : "Orca-LinearFlow.3mf");
+  if (!fs.existsSync(file)) throw bad("This slicer does not have the YOLO flow model", 422);
   const items = read3mfObjects(fs.readFileSync(file)).map((o) => {
-    const m = /^flowrate_(m?)(\d{1,2})$/.exec(o.name ?? "");
-    if (!m) throw bad("The flow rate model is not what was expected", 422);
-    return { ...o, offset: (m[1] ? -1 : 1) * Number(m[2]) };
+    const m = /^flowrate_(m?)(\d(?:\.\d{1,3})?)$/.exec(o.name ?? "");
+    return m ? { ...o, offset: (m[1] ? -1 : 1) * Number(m[2]) } : { ...o, offset: null };
   });
-  const base = num(ctx.filament.filament_flow_ratio, 1) * (fine ? 1.05 : 1);
+  if (items.filter((o) => o.offset !== null).length < 5) throw bad("The YOLO flow model is not what was expected", 422);
+
+  const base = num(ctx.filament.filament_flow_ratio, 1);
+  const nozzle = ctx.nozzle;
+  // Made for a 0.4 nozzle and ten layers (2 bottom, 3 infill, 5 top): Z scaled to them, X and Y only grown, for big nozzles.
+  const layer = nozzle / 2;
+  const firstLayer = Math.max(ctx.initialLayer, layer);
+  const scaleZ = (firstLayer + 9 * layer) / 2;
+  const scaleXY = nozzle / 0.6 > 1.2 ? nozzle / 0.6 : 1;
+  const infillWidth = nozzle * 1.2;
+  // Top and solid infill no faster than the filament's volumetric limit allows at that line.
+  const maxVol = num(ctx.filament.filament_max_volumetric_speed, 0);
+  // A per-nozzle list stays as long as the preset's own (comma-joined, as a 3MF keeps it).
+  const listLike = (key, value) => (Array.isArray(ctx.process[key]) ? ctx.process[key].map(() => value).join(",") : value);
+  const capped = (key) => {
+    const now = num(ctx.process[key], 0);
+    const cap = maxVol > 0 ? Math.floor(maxVol / (layer * (infillWidth - layer * (1 - Math.PI / 4)))) : now;
+    return listLike(key, fixed(now > 0 ? Math.min(now, cap) : cap, 0));
+  };
+  const all = {
+    ...YOLO_OBJECT,
+    // Rectilinear: "zig-zag" to Bambu Studio, "rectilinear" to Orca.
+    sparse_infill_pattern: ctx.engine === "orca" ? "rectilinear" : "zig-zag",
+    top_surface_line_width: fixed(infillWidth, 3),
+    internal_solid_infill_line_width: fixed(infillWidth, 3),
+    internal_solid_infill_speed: capped("internal_solid_infill_speed"),
+    top_surface_speed: capped("top_surface_speed"),
+    top_solid_infill_flow_ratio: listLike("top_solid_infill_flow_ratio", "1"),
+  };
+  // Orca (2.5) knows every one of these; Bambu Studio only those its presets have.
+  const settings = Object.fromEntries(Object.entries(all).filter(([k]) => ctx.engine === "orca" || k in ctx.process));
+
   // The blocks stay where the model has them, the whole group on the bed's middle.
   const boxes = items.map((o) => boundsOf(o.mesh));
   const lo = [0, 1].map((a) => Math.min(...boxes.map((b) => b.min[a])));
   const hi = [0, 1].map((a) => Math.max(...boxes.map((b) => b.max[a])));
-  const shift = [ctx.bed[0] - (lo[0] + hi[0]) / 2, ctx.bed[1] - (lo[1] + hi[1]) / 2];
+  const mid = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2];
   const objects = items.map((o, i) => ({
     name: o.name,
     mesh: o.mesh,
     filament: ctx.slot,
-    transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, shift[0], shift[1], -boxes[i].min[2], 1],
-    settings: { print_flow_ratio: fixed(1 + o.offset / 100, 4) },
+    transform: [scaleXY, 0, 0, 0, 0, scaleXY, 0, 0, 0, 0, scaleZ, 0, ctx.bed[0] - mid[0] * scaleXY, ctx.bed[1] - mid[1] * scaleXY, -boxes[i].min[2] * scaleZ, 1],
+    settings: { ...settings, ...(o.offset === null ? {} : { print_flow_ratio: fixed((base + o.offset) / base, 5) }) },
   }));
   return {
     objects,
     customGcodes: [],
-    processOverrides: Object.fromEntries(Object.entries(FLOW_PROCESS).filter(([k]) => k in ctx.process)),
-    filamentOverrides: { filament_flow_ratio: like(ctx.filament.filament_flow_ratio, fixed(base, 4)) },
-    values: flowValues(base, items.map((o) => o.offset)),
+    processOverrides: Object.fromEntries(
+      Object.entries({ layer_height: fixed(layer, 3), initial_layer_print_height: fixed(firstLayer, 3), alternate_extra_wall: "0", reduce_crossing_wall: "1", max_volumetric_extrusion_rate_slope: "0" }).filter(([k]) => k in ctx.process),
+    ),
+    filamentOverrides: {},
+    values: yoloValues(base, items.filter((o) => o.offset !== null).map((o) => o.offset)),
   };
 }
 
-/** Pressure advance: a tower, a new K every millimetre. */
-async function paTower(ctx) {
-  const { range } = ctx;
-  const n = valueCount("pa-tower", range);
-  const mesh = await modelMesh(path.join(BAMBU_CALIB, "pressure_advance", "tower_with_seam.stl"), ctx);
-  const height = 1.4 + (range.end - range.start) / range.step;
-  const { min, max } = boundsOf(mesh);
-  const values = bandValues(range, 3, n);
-  const klipper = ctx.flavor === "klipper";
+/** Pressure advance, Orca's pattern: chevrons drawn in G-code beside a small cube (see pa-pattern.js). */
+async function paPatternTest(ctx) {
+  if (num(ctx.machine.use_relative_e_distances, 1) === 0) throw bad("The pressure advance pattern needs a printer set to relative extrusion", 422);
+  const built = paPattern({
+    range: ctx.range,
+    centre: ctx.bed,
+    bedSize: bedSize(ctx.machine),
+    nozzle: ctx.nozzle,
+    machine: ctx.machine,
+    process: ctx.process,
+    filament: ctx.filament,
+    bambu: ctx.engine === "bambu",
+    flavor: ctx.flavor,
+  });
+  const { centre, size, height } = built.handle;
   return {
-    objects: [{ name: "pressure advance tower", mesh, filament: ctx.slot, transform: placeAt(mesh, ctx.bed, height / (max[2] - min[2])) }],
-    customGcodes: gcodeEvery(bandsOf(n), ctx, (k) => (klipper ? `SET_PRESSURE_ADVANCE ADVANCE=${fixed(values[k].value, 3)}` : `M900 K${fixed(values[k].value, 3)}`)),
-    processOverrides: {},
+    objects: [{ name: "pressure advance pattern", mesh: cube(size, size, height), filament: ctx.slot, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, centre[0] - size / 2, centre[1] - size / 2, 0, 1] }],
+    customGcodes: built.customGcodes,
+    // Orca's suggested set-up: three walls, no skirt, no brim, so the cube is all the slicer prints.
+    processOverrides: Object.fromEntries(Object.entries({ wall_loops: "3", skirt_loops: "0", brim_type: "no_brim" }).filter(([k]) => k in ctx.process)),
     filamentOverrides: {},
-    values,
+    values: built.values,
   };
+}
+
+/** A box from (0, 0, 0) to (x, y, z), as an indexed mesh. */
+function cube(x, y, z) {
+  const vertices = Float64Array.from([0, 0, 0, x, 0, 0, x, y, 0, 0, y, 0, 0, 0, z, x, 0, z, x, y, z, 0, y, z]);
+  // Outward-facing triangles.
+  const triangles = Uint32Array.from([0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7]);
+  return { vertices, triangles };
 }
 
 /** Temperature: the tower's blocks (10 mm, 5 °C apart, 350 °C at the bottom) from start down to end. */
@@ -427,9 +514,9 @@ const cornering = (ctx) =>
   });
 
 const BUILDERS = {
-  "flow-coarse": (ctx) => flowTest(ctx, false),
-  "flow-fine": (ctx) => flowTest(ctx, true),
-  "pa-tower": paTower,
+  "flow-yolo": (ctx) => yoloTest(ctx, false),
+  "flow-yolo-fine": (ctx) => yoloTest(ctx, true),
+  "pa-pattern": paPatternTest,
   "temp-tower": tempTower,
   "max-flow": maxFlow,
   retraction: retractionTower,

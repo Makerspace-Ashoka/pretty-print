@@ -13,7 +13,7 @@ beforeAll(async () => {
   calibration = await import("@server/calibration");
 });
 
-const NAME = "Calibration · Flow rate, coarse";
+const NAME = "Calibration · Flow rate, YOLO";
 
 describe("following a calibration print", () => {
   it("starts it when the printer runs its job, and ignores another job", () => {
@@ -34,16 +34,16 @@ describe("following a calibration print", () => {
   });
 
   it("names the job after the test", () => {
-    expect(calibration.taskNameOf("flow-coarse")).toBe(NAME);
+    expect(calibration.taskNameOf("flow-yolo")).toBe(NAME);
   });
 });
 
 describe("writing a value down", () => {
   it("uses the test's digits and drops trailing zeros", () => {
-    expect(calibration.formatValue("pa-tower", 0.04)).toBe("0.04");
-    expect(calibration.formatValue("pa-tower", 0.0123456)).toBe("0.012");
+    expect(calibration.formatValue("pa-pattern", 0.04)).toBe("0.04");
+    expect(calibration.formatValue("pa-pattern", 0.0123456)).toBe("0.0123");
     expect(calibration.formatValue("temp-tower", 215)).toBe("215");
-    expect(calibration.formatValue("flow-coarse", 0.98)).toBe("0.98");
+    expect(calibration.formatValue("flow-yolo", 0.98)).toBe("0.98");
     expect(calibration.formatValue("bambu-auto-pa", 0.02)).toBe("0.02");
   });
 });
