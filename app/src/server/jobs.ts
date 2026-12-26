@@ -12,7 +12,9 @@ import {
   JOB_FILTERS,
   JOB_STATUSES,
   PLATE_COUNTS_AS,
+  SENT_PLATE_STATUSES,
   addCounts,
+  copyStatusOf,
   jobStatus,
   matchesFilter,
   partCounts,
@@ -49,7 +51,11 @@ const statusIn = (list: readonly PlateStatus[]) =>
 
 /* ---------- loading ---------- */
 
-type ObjectOnPlate = { partId: string; n: number; plateId: string; plateCode: string; plateStatus: PlateStatus; plateCreatedAt: Date; finishedAt: Date | null };
+/**
+ * One copy on a plate. `countsAs` is the status it counts by: its plate's, but a copy put on after the
+ * plate went to its printer (an older version prints, or printed) is not in that print and counts as waiting on it.
+ */
+type ObjectOnPlate = { partId: string; n: number; plateId: string; plateCode: string; plateStatus: PlateStatus; countsAs: PlateStatus; plateCreatedAt: Date; finishedAt: Date | null };
 export type LoadedJob = { job: Job; owner: Person; parts: Array<JobPart & { objects: ObjectOnPlate[] }> };
 
 /**
@@ -74,7 +80,7 @@ export async function loadJobs(where?: SQL, opts: { retired?: boolean } = {}): P
     .where(and(where ? inArray(jobParts.jobId, ids) : undefined, opts.retired ? undefined : isNull(jobParts.retiredAt)))
     .orderBy(asc(jobParts.n));
   const partIds = partRows.map((p) => p.id);
-  const objectRows: ObjectOnPlate[] = partIds.length
+  const objectRows: ObjectOnPlate[] = (partIds.length
     ? await db
         .select({
           partId: plateObjects.partId,
@@ -82,6 +88,8 @@ export async function loadJobs(where?: SQL, opts: { retired?: boolean } = {}): P
           plateId: plates.id,
           plateCode: plates.code,
           plateStatus: plates.status,
+          addedRevision: plateObjects.addedRevision,
+          sentRevision: plates.sentRevision,
           plateCreatedAt: plates.createdAt,
           finishedAt: plates.finishedAt,
         })
@@ -89,7 +97,8 @@ export async function loadJobs(where?: SQL, opts: { retired?: boolean } = {}): P
         .innerJoin(plates, eq(plates.id, plateObjects.plateId))
         .where(and(eq(plateObjects.extra, false), where ? inArray(plateObjects.partId, partIds) : undefined))
         .orderBy(asc(plates.createdAt), asc(plateObjects.n))
-    : [];
+    : []
+  ).map(({ addedRevision, sentRevision, ...o }) => ({ ...o, countsAs: copyStatusOf(o.plateStatus, addedRevision, sentRevision) }));
   const objectsOf = new Map<string, ObjectOnPlate[]>();
   for (const o of objectRows) {
     let list = objectsOf.get(o.partId);
@@ -119,7 +128,8 @@ export async function queuePlaceMap(): Promise<Map<string, number>> {
       quantity: jobParts.quantity,
       byHand: jobParts.printedByHand,
       held: sql<number>`count(${plateObjects.id}) filter (where ${statusIn(HOLDING_PLATE_STATUSES)})`.mapWith(Number),
-      planned: sql<number>`count(${plateObjects.id}) filter (where ${statusIn(PLANNING)})`.mapWith(Number),
+      // Put on after its plate was sent: waiting on that plate, not in the print.
+      planned: sql<number>`count(${plateObjects.id}) filter (where ${statusIn(PLANNING)} or (${statusIn(SENT_PLATE_STATUSES)} and ${plateObjects.addedRevision} > ${plates.sentRevision}))`.mapWith(Number),
     })
     .from(jobParts)
     .innerJoin(jobs, and(eq(jobs.id, jobParts.jobId), eq(jobs.state, "active")))
@@ -145,15 +155,15 @@ export async function queuePlaceMap(): Promise<Map<string, number>> {
 const COPY_ORDER = { printed: 0, printing: 1, planned: 2, waiting: 3 } as const;
 
 export function toPartView(jobCode: string, part: LoadedJob["parts"][number]): PartView {
-  const holding = part.objects.filter((o) => PLATE_COUNTS_AS[o.plateStatus]);
+  const holding = part.objects.filter((o) => PLATE_COUNTS_AS[o.countsAs]);
   const byHand = part.rejectedAt ? 0 : part.printedByHand;
   const counts = partCounts(
     liveQuantity(part),
-    part.objects.map((o) => o.plateStatus),
+    part.objects.map((o) => o.countsAs),
     byHand,
   );
   const copies: CopyView[] = holding
-    .map((o) => ({ state: PLATE_COUNTS_AS[o.plateStatus]!, plate: { code: o.plateCode, status: o.plateStatus }, objectCode: objectCode(o.plateCode, o.n) }))
+    .map((o) => ({ state: PLATE_COUNTS_AS[o.countsAs]!, plate: { code: o.plateCode, status: o.plateStatus }, objectCode: objectCode(o.plateCode, o.n) }))
     .sort((a, b) => COPY_ORDER[a.state] - COPY_ORDER[b.state]);
   // Printed by hand: printed copies with no plate, after the ones on plates.
   const firstNotPrinted = copies.findIndex((c) => c.state !== "printed");
@@ -204,7 +214,7 @@ export function toJobView(loaded: LoadedJob, places: Map<string, number>): JobVi
     for (const o of part.objects) {
       if (o.plateStatus === "cancelled") continue;
       if (!plateList.has(o.plateCode)) plateList.set(o.plateCode, { code: o.plateCode, status: o.plateStatus, at: o.plateCreatedAt.getTime() });
-      if (o.plateStatus === "printed" && o.finishedAt && (!lastPrinted || o.finishedAt > lastPrinted)) lastPrinted = o.finishedAt;
+      if (o.countsAs === "printed" && o.finishedAt && (!lastPrinted || o.finishedAt > lastPrinted)) lastPrinted = o.finishedAt;
     }
   }
   // Copies marked as printed by hand bump the job's updatedAt, so the last of those and the last plate to print is when it finished.
@@ -324,7 +334,7 @@ export async function queueView(who: User): Promise<QueueView> {
     // Marked done, rejected or cancelled in the last week.
     loadJobs(and(inArray(jobs.state, ["done", "rejected", "sent_back", "withdrawn"]), sql`coalesce(${jobs.stateChangedAt}, ${jobs.updatedAt}) >= ${weekAgo.toISOString()}`)),
   ]);
-  const countsOf = (l: LoadedJob) => addCounts(l.parts.map((p) => partCounts(liveQuantity(p), p.objects.map((o) => o.plateStatus), p.rejectedAt ? 0 : p.printedByHand)));
+  const countsOf = (l: LoadedJob) => addCounts(l.parts.map((p) => partCounts(liveQuantity(p), p.objects.map((o) => o.countsAs), p.rejectedAt ? 0 : p.printedByHand)));
   const all = loaded.map((l) => ({ loaded: l, counts: countsOf(l) }));
   const views = all.filter((v) => v.loaded.job.state === "active");
   const places = queuePlaces(views.map((v) => ({ id: v.loaded.job.id, code: v.loaded.job.code, state: v.loaded.job.state, createdAt: v.loaded.job.createdAt, counts: v.counts })));
@@ -336,7 +346,7 @@ export async function queueView(who: User): Promise<QueueView> {
   const review = all.filter((v) => v.loaded.job.state === "review").sort(byAge);
 
   // Finished in the last week: approved jobs whose last copy printed then, and jobs marked done, rejected or cancelled then.
-  const lastPrinted = (l: LoadedJob) => Math.max(0, ...l.parts.flatMap((p) => p.objects.filter((o) => o.plateStatus === "printed" && o.finishedAt).map((o) => o.finishedAt!.getTime())));
+  const lastPrinted = (l: LoadedJob) => Math.max(0, ...l.parts.flatMap((p) => p.objects.filter((o) => o.countsAs === "printed" && o.finishedAt).map((o) => o.finishedAt!.getTime())));
   const printedOut = views.filter((v) => v.counts.total > 0 && v.counts.printed >= v.counts.total && lastPrinted(v.loaded) >= weekAgo.getTime());
   const completed = [
     ...printedOut.map((v) => ({ job: v.loaded.job, status: "done" as const, at: lastPrinted(v.loaded), copies: v.counts.printed })),

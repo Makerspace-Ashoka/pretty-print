@@ -220,6 +220,11 @@ export const plates = pgTable(
     name: text("name").notNull().default("Untitled"),
     /** Goes up on every edit, so a slice of an older version is thrown away. */
     revision: integer("revision").notNull().default(1),
+    /**
+     * The revision that last went to its printer. Lower than `revision` when the plate was edited while that
+     * older version printed (or since it printed): copies put on after it are not in that print. Null: never sent.
+     */
+    sentRevision: integer("sent_revision"),
 
     processPreset: text("process_preset").notNull(),
     filamentPreset: text("filament_preset").notNull(),
@@ -317,6 +322,11 @@ export const plateObjects = pgTable(
     matrix: jsonb("matrix").$type<number[]>().notNull(),
     /** A copy beyond what the job asked for (a reprint): it does not count towards the job's progress. */
     extra: boolean("extra").notNull().default(false),
+    /**
+     * The plate revision this copy was put on in. One newer than the plate's `sentRevision` is not in the print
+     * on (or done by) the printer: it waits on the plate. 0 for copies from before this was kept: in the print.
+     */
+    addedRevision: integer("added_revision").notNull().default(0),
   },
   (t) => [uniqueIndex("plate_objects_plate_n").on(t.plateId, t.n), index("plate_objects_part").on(t.partId)],
 );

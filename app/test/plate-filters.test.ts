@@ -14,6 +14,7 @@ const item = (o: Partial<PlateItemView> = {}): PlateItemView => ({
   owner: { id: "u1", code: "U-AAAA", name: "Ada Lovelace", avatar: "u1" },
   copies: 2,
   extras: 0,
+  later: 0,
   quantity: 2,
   colourHex: "#000000",
   pictureUrl: null,

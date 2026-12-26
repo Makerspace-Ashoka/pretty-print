@@ -266,6 +266,8 @@ export type PlateItemView = {
   copies: number;
   /** Of those, extra copies beyond what its job asked for (reprints). */
   extras: number;
+  /** Of those, copies put on after the plate went to its printer: not in that print, they wait on the plate. */
+  later: number;
   quantity: number;
   colourHex: string;
   pictureUrl: string | null;
@@ -281,6 +283,8 @@ export type PlateView = {
   name: string;
   status: PlateStatus;
   revision: number;
+  /** It was edited after it went to its printer: an older version is printing there (or was printed). */
+  olderOnPrinter: boolean;
   printer: PrinterRef;
   filament: string;
   colourName: string;
@@ -362,7 +366,8 @@ export type ColourPaint = { base: number; slots: Record<string, number[]> };
 export type PartPaint = { enforce: number[]; block: number[]; colour?: ColourPaint };
 
 /** `extra`: a copy beyond what its job asked for (a reprint). */
-export type PlateObjectView = { id: string; code: string; n: number; partId: string; matrix: number[]; extra: boolean };
+/** `later`: put on after the plate went to its printer, so not in the print there. */
+export type PlateObjectView = { id: string; code: string; n: number; partId: string; matrix: number[]; extra: boolean; later: boolean };
 
 /** One plate, with every object and where it sits. */
 export type PlateDetail = PlateView & {
@@ -586,6 +591,8 @@ export type PrinterJobView = {
   /** How it ended. Null while it is still on the printer (sending or printing). */
   ended: PrintEnd | null;
   revision: number;
+  /** The plate was edited after it was sent: the printer has an older version of it. */
+  olderOnPrinter: boolean;
   /** The plate with its bed. A fallback for when there is no printer picture yet. */
   pictureUrl: string | null;
   /** The objects alone, filling the picture: what the card shows. */

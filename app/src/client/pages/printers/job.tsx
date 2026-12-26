@@ -6,7 +6,7 @@ import { keys } from "@client/lib/api";
 import { FailPlateDialog } from "@client/pages/plates/fail-plate";
 import { keepPrinterPicture } from "@client/pages/plates/printer-picture";
 
-import { Badge } from "@client/ui/badge";
+import { Badge, OlderVersionTag } from "@client/ui/badge";
 import { Button } from "@client/ui/button";
 import { FilamentChips } from "@client/ui/part-thumb";
 import { PixelIcon } from "@client/ui/pixel/icons";
@@ -135,9 +135,12 @@ export function JobSection({ printer }: { printer: PrinterView }) {
       <section aria-label="Print" className="border-t border-rule pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Heading>Printing now</Heading>
-          <Badge tone={sending ? "plan" : paused ? "plan" : "run"} live={!sending && !paused} size="s">
-            {sending ? "Sending" : paused ? "Paused" : "Printing"}
-          </Badge>
+          <span className="flex flex-wrap items-center gap-1.5">
+            {job.olderOnPrinter && <OlderVersionTag status={job.status} />}
+            <Badge tone={sending ? "plan" : paused ? "plan" : "run"} live={!sending && !paused} size="s">
+              {sending ? "Sending" : paused ? "Paused" : "Printing"}
+            </Badge>
+          </span>
         </div>
         <div className="px mt-2.5 flex gap-4 bg-well p-4 [--px-c:var(--color-rule)]">
           <Picture job={job} />

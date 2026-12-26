@@ -14,6 +14,7 @@ const row: JobRow = {
   name: "Lids",
   status: "printed",
   revision: 2,
+  sentRevision: 2,
   thumbPath: null,
   printPicturePath: null,
   material: "PLA",

@@ -5,6 +5,7 @@ import { plateObjects, plates, printRuns, type Plate } from "@server/db/schema";
 import { mayHavePicture } from "@server/history/pictures";
 import { versionOf } from "@server/jobs";
 import type { OutsideRunView, PrintEnd, PrinterJobView } from "@shared/api";
+import { olderOnPrinter } from "@shared/progress";
 import type { PlateStatus } from "@shared/status";
 
 /*
@@ -39,6 +40,7 @@ export type JobRow = Pick<
   | "name"
   | "status"
   | "revision"
+  | "sentRevision"
   | "thumbPath"
   | "printPicturePath"
   | "material"
@@ -61,6 +63,7 @@ export function toJobView(row: JobRow): PrinterJobView {
     status: row.status,
     ended: endedOf(row.status, row.printError),
     revision: row.revision,
+    olderOnPrinter: olderOnPrinter(row),
     // The plate with its bed: only a fallback until the objects-only picture below exists.
     // The same picture the plates pages show (toPlateView).
     pictureUrl: row.thumbPath ? `/api/plates/${row.code}/picture?v=${versionOf(row.thumbPath)}` : null,
@@ -96,6 +99,7 @@ export async function printerJobs(printerIds?: string[]): Promise<Map<string, Pr
       name: plates.name,
       status: plates.status,
       revision: plates.revision,
+      sentRevision: plates.sentRevision,
       thumbPath: plates.thumbPath,
       printPicturePath: plates.printPicturePath,
       material: plates.material,

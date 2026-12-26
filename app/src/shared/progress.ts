@@ -32,6 +32,27 @@ export const PLATE_COUNTS_AS: Record<PlateStatus, Exclude<CopyState, "waiting"> 
 /** Plates that hold copies: what is checked when copies are put on a plate. */
 export const HOLDING_PLATE_STATUSES = (Object.keys(PLATE_COUNTS_AS) as PlateStatus[]).filter((s) => PLATE_COUNTS_AS[s]);
 
+/** Statuses of a plate that went to its printer: what it holds is in that print, unless put on after it was sent. */
+export const SENT_PLATE_STATUSES = ["sending", "printing", "printed"] as const satisfies readonly PlateStatus[];
+
+/**
+ * True when a copy was put on the plate after the version on (or done by) the printer was sent: it is not in
+ * that print. `addedRevision` is the plate revision it was put on in; `sentRevision` the one sent (null: never).
+ */
+export const addedAfterSend = (addedRevision: number, sentRevision: number | null | undefined) => sentRevision != null && addedRevision > sentRevision;
+
+/**
+ * The status a copy counts by: its plate's, except that a copy put on after the plate was sent (an older
+ * version is printing, or printed) is not in that print. It waits on the plate, as on a ready one.
+ */
+export function copyStatusOf(plateStatus: PlateStatus, addedRevision: number, sentRevision: number | null | undefined): PlateStatus {
+  return (SENT_PLATE_STATUSES as readonly PlateStatus[]).includes(plateStatus) && addedAfterSend(addedRevision, sentRevision) ? "ready" : plateStatus;
+}
+
+/** The plate holds a newer version than the one on (or done by) its printer: it was edited after it was sent. */
+export const olderOnPrinter = (plate: { status: PlateStatus; revision: number; sentRevision: number | null | undefined }) =>
+  (SENT_PLATE_STATUSES as readonly PlateStatus[]).includes(plate.status) && plate.sentRevision != null && plate.revision > plate.sentRevision;
+
 export type Counts = { printed: number; printing: number; planned: number; waiting: number; total: number };
 
 export const NO_COUNTS: Counts = { printed: 0, printing: 0, planned: 0, waiting: 0, total: 0 };

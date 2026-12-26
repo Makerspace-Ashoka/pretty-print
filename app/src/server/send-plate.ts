@@ -125,7 +125,8 @@ export async function sendPlate(plate: PlateRow, options: SendInput): Promise<"s
 
   const claimed = await db
     .update(plates)
-    .set({ status: "sending", taskName: plate.code, amsTray: trays[0] ?? null, ...(keep ? { filaments: keep } : {}), printError: null, sendOptions: null, sendError: null, sentAt: new Date(), progress: null })
+    // Every copy on it now is in this print.
+    .set({ status: "sending", taskName: plate.code, sentRevision: plate.revision, amsTray: trays[0] ?? null, ...(keep ? { filaments: keep } : {}), printError: null, sendOptions: null, sendError: null, sentAt: new Date(), progress: null })
     .where(and(eq(plates.id, plate.id), eq(plates.status, "ready")))
     .returning({ id: plates.id });
   if (claimed.length === 0) throw new HttpError(409, "Someone else is already sending this plate.");

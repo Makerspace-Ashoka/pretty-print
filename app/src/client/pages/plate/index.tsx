@@ -11,7 +11,7 @@ import {
 } from "@client/lib/api";
 import { useHomes } from "@client/lib/home";
 import { cheerBuddy, sadBuddy } from "@client/ui/creature";
-import { PlateBadge, Tag } from "@client/ui/badge";
+import { OlderVersionTag, PlateBadge, Tag } from "@client/ui/badge";
 import { Button, ButtonLink } from "@client/ui/button";
 import { useContextMenu } from "@client/ui/context-menu";
 import { PixelIcon } from "@client/ui/pixel/icons";
@@ -170,6 +170,7 @@ function Plate({ plate }: { plate: PlateDetail }) {
             <PlateName plate={plate} />
             <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
               <PlateBadge status={plate.status} />
+              {plate.olderOnPrinter && <OlderVersionTag status={plate.status} />}
               {plate.demo && <Tag>Demo</Tag>}
               <span>
                 {objects(plate.objectCount)} from{" "}

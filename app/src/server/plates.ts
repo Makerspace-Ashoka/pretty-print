@@ -20,7 +20,7 @@ import { stemOf, tidyPlateName, uniqueNames } from "@shared/plate-name";
 import type { PrinterBed } from "@shared/geometry/printers";
 import { lookOf, isAccent } from "@shared/printer-look";
 import { bedTypeOf } from "@shared/print-settings";
-import { HOLDING_PLATE_STATUSES } from "@shared/progress";
+import { HOLDING_PLATE_STATUSES, addedAfterSend, olderOnPrinter } from "@shared/progress";
 import { EDITABLE_PLATE_STATUSES, type JobState, type PlateStatus } from "@shared/status";
 
 const FALLBACK_BED: PrinterBed = { name: "Printer", width: 256, depth: 256, height: 256, origin: [0, 0], excludeAreas: [], keepClearAreas: [] };
@@ -90,12 +90,15 @@ export async function listPlates(opts: { status?: PlateStatus; includeCancelled?
 export function toPlateView(plate: PlateRow): PlateView {
   const { printer } = plate;
   const copiesOf = (partId: string) => plate.objects.filter((o) => o.partId === partId).length;
+  const older = olderOnPrinter(plate);
+  const later = (o: Pick<PlateRow["objects"][number], "addedRevision">) => older && addedAfterSend(o.addedRevision, plate.sentRevision);
   return {
     id: plate.id,
     code: plate.code,
     name: plate.name,
     status: plate.status,
     revision: plate.revision,
+    olderOnPrinter: older,
     printer: {
       id: printer.id,
       code: printer.code,
@@ -143,6 +146,7 @@ export function toPlateView(plate: PlateRow): PlateView {
       owner,
       copies: copiesOf(part.id),
       extras: plate.objects.filter((o) => o.partId === part.id && o.extra).length,
+      later: plate.objects.filter((o) => o.partId === part.id && later(o)).length,
       quantity: part.quantity,
       colourHex: part.colourHex,
       pictureUrl: partUrls(part).pictureUrl,
@@ -157,6 +161,7 @@ export function toPlateView(plate: PlateRow): PlateView {
 }
 
 export function toPlateDetail(plate: PlateRow): PlateDetail {
+  const older = olderOnPrinter(plate);
   return {
     ...toPlateView(plate),
     parts: plate.items.map(({ part, job, paint }) => ({
@@ -170,7 +175,7 @@ export function toPlateDetail(plate: PlateRow): PlateDetail {
       paint,
       objects: plate.objects
         .filter((o) => o.partId === part.id)
-        .map((o) => ({ id: o.id, code: objectCode(plate.code, o.n), n: o.n, partId: o.partId, matrix: o.matrix, extra: o.extra })),
+        .map((o) => ({ id: o.id, code: objectCode(plate.code, o.n), n: o.n, partId: o.partId, matrix: o.matrix, extra: o.extra, later: older && addedAfterSend(o.addedRevision, plate.sentRevision) })),
     })),
   };
 }
@@ -413,10 +418,26 @@ export function objectsOf(parts: NewPlateInput["parts"]): Array<{ partId: string
   });
 }
 
-/** Write a plate's parts and objects. */
-export async function writeContents(tx: Tx, plateId: string, parts: NewPlateInput["parts"]) {
+/**
+ * What an edit of a plate on its printer keeps in that print: how many copies of each part ("partId:extra")
+ * were in the version sent, and that version's revision.
+ */
+export type InPrint = { revision: number; copies: Map<string, number> };
+export const inPrintKey = (o: { partId: string; extra: boolean }) => `${o.partId}:${o.extra}`;
+
+/**
+ * Write a plate's parts and objects. Each copy is put on in revision `added`. With `inPrint` (an edit while
+ * an older version prints), as many copies of each part as that print had stay in it; the rest are new.
+ */
+export async function writeContents(tx: Tx, plateId: string, parts: NewPlateInput["parts"], added = 0, inPrint?: InPrint) {
   await tx.insert(plateParts).values(parts.map((p, position) => ({ plateId, partId: p.partId, paint: p.paint, position })));
-  const objects = objectsOf(parts).map((o) => ({ plateId, ...o }));
+  const left = new Map(inPrint?.copies);
+  const objects = objectsOf(parts).map((o) => {
+    const key = inPrintKey(o);
+    const kept = (left.get(key) ?? 0) > 0;
+    if (kept) left.set(key, left.get(key)! - 1);
+    return { plateId, ...o, addedRevision: kept ? inPrint!.revision : added };
+  });
   for (let i = 0; i < objects.length; i += 500) await tx.insert(plateObjects).values(objects.slice(i, i + 500));
 }
 

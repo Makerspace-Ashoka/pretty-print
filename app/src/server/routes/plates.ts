@@ -32,6 +32,8 @@ import {
   toPlateDetail,
   wanted,
   writeContents,
+  inPrintKey,
+  type InPrint,
   type PlateRow,
   type Tx,
 } from "@server/plates";
@@ -42,7 +44,7 @@ import { dataPath, removeStored, savePicture } from "@server/storage";
 import type { AfterSave, ColourPaint, ControlInput, NewPlateInput, NewPlatesInput, PlateFilament, PlateRename, PlateStatusInput, PrintAgainResult, SendInput, SendResult, SliceInput } from "@shared/api";
 import { isFilamentId } from "@shared/filaments";
 import { BED_TYPES, DEFAULT_BED_TYPE, PrintSettingsSchema } from "@shared/print-settings";
-import { PLATE_COUNTS_AS } from "@shared/progress";
+import { PLATE_COUNTS_AS, SENT_PLATE_STATUSES, addedAfterSend } from "@shared/progress";
 import { EDITABLE_PLATE_STATUSES, PLATE_STATUSES, SETTABLE_PLATE_STATUSES, type PlateStatus } from "@shared/status";
 
 const Triangles = z.array(z.number().int().nonnegative()).max(2_000_000);
@@ -189,10 +191,13 @@ const detail = async (id: string) => toPlateDetail((await getPlateById(id))!);
 
 /** Lock a plate's row for the rest of the transaction, and read its status as it is now. */
 async function lock(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], id: string) {
-  const [row] = await tx.select({ status: plates.status, revision: plates.revision }).from(plates).where(eq(plates.id, id)).for("update");
+  const [row] = await tx.select({ status: plates.status, revision: plates.revision, sentRevision: plates.sentRevision }).from(plates).where(eq(plates.id, id)).for("update");
   if (!row) throw notFound();
   return row;
 }
+
+/** On its printer now: being sent, or printing. */
+const ON_PRINTER = new Set<PlateStatus>(["sending", "printing"]);
 
 /** Statuses a sliced plate can be sent again from, without editing it first. */
 const SEND_AGAIN = new Set<PlateStatus>(["failed", "printed", "printing", "sending"]);
@@ -322,10 +327,13 @@ export const plateRoutes = new Hono()
   .get("/:code", async (c) => c.json(toPlateDetail(await need(c))))
 
   /**
-   * Change a plate: everything on it, its settings and its name. A plate that is
-   * printing or printed may be changed too; it lets go of that print (which goes
-   * on, and stays in the history) and becomes a plate to print again. It is sliced again, unless `after` is "save"
+   * Change a plate: everything on it, its settings and its name. It is sliced again, unless `after` is "save"
    * (it is kept unsliced) or "send" (sliced, then sent).
+   *
+   * One on its printer (sending or printing) keeps following that print, an older version now: it stays
+   * printing, the copies that print had stay in it, and copies put on now wait on the plate until it is sent
+   * again. It is sliced alongside (its status follows the print), and cannot be sent until that print is done.
+   * A printed plate lets go of its print (which stays in the history) and becomes a plate to print again.
    */
   .put("/:code", async (c) => {
     const plate = await need(c);
@@ -333,11 +341,24 @@ export const plateRoutes = new Hono()
     const me = await viewer(c);
     const input = await body(c, PlateInput);
     if (input.after === "send" && plate.demo) throw new HttpError(409, DEMO_NEVER_SENT);
+    const olderPrints = () => new HttpError(409, `An older version is still on the ${plate.printer.name}. Save or slice this one now, and send it once that print is done.`);
+    if (input.after === "send" && ON_PRINTER.has(plate.status)) throw olderPrints();
     const { printer, colour, filaments, parts } = await resolvePlateInput(input);
     input.parts = parts;
-    await inTransaction(async (tx) => {
+    const onPrinter = await inTransaction(async (tx) => {
       const locked = await lock(tx, plate.id);
       if (!editable(locked.status)) throw new HttpError(409, "It was taken apart a moment ago, so it cannot be changed.");
+      const printing = ON_PRINTER.has(locked.status);
+      if (printing && input.after === "send") throw olderPrints();
+      // On its printer: the copies of each part that print has stay in it (plates sent before this was kept sent their revision).
+      let inPrint: InPrint | undefined;
+      if (printing) {
+        const sent = locked.sentRevision ?? locked.revision;
+        const had = await tx.select({ partId: plateObjects.partId, extra: plateObjects.extra, addedRevision: plateObjects.addedRevision }).from(plateObjects).where(eq(plateObjects.plateId, plate.id));
+        const copies = new Map<string, number>();
+        for (const o of had) if (!addedAfterSend(o.addedRevision, sent)) copies.set(inPrintKey(o), (copies.get(inPrintKey(o)) ?? 0) + 1);
+        inPrint = { revision: sent, copies };
+      }
       await ownPartsOnly(tx, me, input.parts.map((part) => part.partId));
       // Printed: its jobs were marked done. They are not any more, as it will be printed again.
       if (locked.status === "printed") await reopenJobs(tx, plate.id);
@@ -347,11 +368,12 @@ export const plateRoutes = new Hono()
       const name = input.name === undefined ? plate.name : (await namesFor(tx, [input.name], plate.id))[0]!;
       await tx.delete(plateObjects).where(eq(plateObjects.plateId, plate.id));
       await tx.delete(plateParts).where(eq(plateParts.plateId, plate.id));
-      await writeContents(tx, plate.id, input.parts);
+      await writeContents(tx, plate.id, input.parts, locked.revision + 1, inPrint);
       await tx
         .update(plates)
         .set({
-          ...afterSave(input),
+          // On its printer, its status follows that print.
+          ...(inPrint ? { sendOptions: null, sendError: null, sentRevision: inPrint.revision } : afterSave(input)),
           ...(input.after === "send" ? { sentBy: me.id } : {}),
           name,
           printerId: printer.id,
@@ -381,18 +403,18 @@ export const plateRoutes = new Hono()
           reach: null,
           error: null,
           errorDetail: null,
-          printError: null,
-          taskName: null,
-          progress: null,
           slicedAt: null,
-          sentAt: null,
-          finishedAt: null,
+          // The print on its printer goes on: the plate keeps following it.
+          ...(inPrint ? {} : { printError: null, taskName: null, progress: null, sentAt: null, finishedAt: null }),
         })
         .where(eq(plates.id, plate.id));
+      return Boolean(inPrint);
     });
     // The old pictures and file show the plate as it was.
     for (const path of [plate.thumbPath, plate.printPicturePath, plate.printPictureSmallPath, plate.outputPath]) if (path) removeStored(path);
-    void runSlice(plate.id);
+    // On its printer: sliced alongside, keeping its status, unless it was only saved.
+    if (!onPrinter) void runSlice(plate.id);
+    else if (input.after !== "save") void runSlice(plate.id, { keepStatus: true });
     announce("plates", "jobs", "queue");
     return c.json(await detail(plate.id));
   })
@@ -425,6 +447,8 @@ export const plateRoutes = new Hono()
           .update(plates)
           .set({
             status,
+            // Put on a printer or marked printed by hand, from a plate that was not on one: every copy on it is in that print.
+            ...((SENT_PLATE_STATUSES as readonly PlateStatus[]).includes(status) && !ON_PRINTER.has(locked.status) ? { sentRevision: locked.revision } : {}),
             // Set by hand: a "Send to print" still waiting for the slicer no longer applies.
             sendOptions: null,
             ...(status === "ready" ? { printError: null, taskName: null, sentAt: null, finishedAt: null, progress: null } : {}),

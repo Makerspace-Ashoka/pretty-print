@@ -57,6 +57,16 @@ export function PlateBadge({ status, size }: { status: PlateStatus; size?: "s" |
   );
 }
 
+/** The plate was changed after it went to its printer: what is printing there (or printed) is an older version of it. */
+export function OlderVersionTag({ status }: { status: PlateStatus }) {
+  const printed = status === "printed";
+  return (
+    <span className="inline-flex" title={`It was changed after it was sent, so the printer ${printed ? "printed" : "is printing"} an older version. Copies put on since are not in that print: they wait on the plate.`}>
+      <Tag tone="link">{printed ? "Older version printed" : "Older version printing"}</Tag>
+    </span>
+  );
+}
+
 /** A neutral label: material, a count, "You". A plain sticker. */
 export function Tag({ children, tone = "plain", className = "" }: { children: ReactNode; tone?: "plain" | "flame" | "link" | "dark"; className?: string }) {
   const look = {

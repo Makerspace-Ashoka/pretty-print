@@ -25,6 +25,8 @@ type Row = {
   objectCodes: string[];
   /** Copies beyond what the job asked for (a reprint). */
   extras: number;
+  /** Copies put on after the plate was sent: not in the print on the printer. */
+  later: number;
 };
 
 type Group = { jobCode: string; title: string; owner: Person | null; rows: Row[] };
@@ -46,6 +48,7 @@ function groupsOf(plate: PlateDetail): Group[] {
       quantity: item?.quantity ?? part.objects.length,
       objectCodes: part.objects.filter((o) => !o.extra).map((o) => o.code),
       extras: part.objects.filter((o) => o.extra).length,
+      later: part.objects.filter((o) => o.later).length,
     });
     out.set(part.jobCode, group);
   }
@@ -114,6 +117,14 @@ function JobGroup({ group }: { group: Group }) {
                   <span className="font-mono">{row.partCode}</span>
                   <span aria-hidden>·</span>
                   <span>{own === 0 ? extraWords : row.extras ? `${ownWords} + ${extraWords}` : ownWords}</span>
+                  {row.later > 0 && (
+                    <>
+                      <span aria-hidden>·</span>
+                      <span className="text-link" title="Put on after the plate was sent: the print on the printer does not have them. They wait on the plate.">
+                        {row.later === count ? "not in the print on the printer" : `${row.later} not in the print on the printer`}
+                      </span>
+                    </>
+                  )}
                 </div>
               </div>
               <span className="tnum flex-none font-mono text-[0.86rem] font-semibold" aria-label={`${count} on this plate`}>

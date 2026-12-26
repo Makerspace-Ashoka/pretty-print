@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router";
 
-import { PlateBadge } from "@client/ui/badge";
+import { OlderVersionTag, PlateBadge } from "@client/ui/badge";
 import { IconButton } from "@client/ui/button";
 import { useContextMenu } from "@client/ui/context-menu";
 import { FilamentChips } from "@client/ui/part-thumb";
@@ -108,7 +108,10 @@ export function PlateCard({
                 : "Nothing on it"}
             </div>
           </div>
-          <PlateBadge status={plate.status} size="s" />
+          <span className="flex flex-none flex-col items-end gap-1.5">
+            <PlateBadge status={plate.status} size="s" />
+            {plate.olderOnPrinter && <OlderVersionTag status={plate.status} />}
+          </span>
         </div>
 
         <div className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-rule/70 pt-3 text-[0.86rem] max-sm:gap-x-3 max-sm:pt-2.5">
