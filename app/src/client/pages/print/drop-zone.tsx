@@ -132,8 +132,6 @@ export function AddTile({ over, disabled, size, onBrowse, onPast }: { over: bool
     <button
       type="button"
       disabled={disabled}
-      aria-label="Add more files"
-      title="Add more files"
       aria-haspopup={onPast ? "menu" : undefined}
       style={{ width: size, height: size }}
       className={tile(over)}
@@ -150,7 +148,8 @@ export function AddTile({ over, disabled, size, onBrowse, onPast }: { over: bool
           : onBrowse()
       }
     >
-      <PlusDoodle size={Math.round(size * 0.5)} />
+      <PlusDoodle size={20} />
+      Add file
     </button>
   );
 }
