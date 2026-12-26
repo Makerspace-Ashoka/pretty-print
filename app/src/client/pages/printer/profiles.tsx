@@ -30,6 +30,7 @@ import { choosableFilament } from "@shared/filaments";
 import { isHexId } from "@shared/profile-colours";
 import type { PrinterProfiles, ProfileColourView, ProfileGroupView, ProfileKind, ProfileView } from "@shared/profiles";
 
+import { CalibrateDialog, type CalibrateTarget } from "./calibrate";
 import { ALL_COLOURS, profileColourLook } from "./colours";
 import { ProfileEditor, type EditTarget } from "./profile-editor";
 
@@ -160,6 +161,8 @@ function KindSection({
 }) {
   const [adding, setAdding] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [calibrating, setCalibrating] = useState<CalibrateTarget | null>(null);
+  const calibrate = kind === "filament" ? (profileId: string | null) => setCalibrating({ profileId, opened: Date.now() }) : undefined;
   const list = kind === "filament" ? data.filaments : data.processes;
   const group = kind === "filament" ? data.filamentGroup : data.processGroup;
   const others = group.printers.filter((p) => p.code !== printer.code);
@@ -174,6 +177,7 @@ function KindSection({
         </div>
         <div className="flex flex-none items-center gap-1">
           <IconButton size="s" icon="link" label={`Sync ${words.title.toLowerCase()} with other printers`} onClick={() => setSyncing(true)} />
+          {calibrate && <IconButton icon="nozzle" label="Calibrate" onClick={() => calibrate(null)} />}
           <IconButton icon="gear" label={words.add} onClick={() => setAdding(true)} />
         </div>
       </div>
@@ -183,13 +187,14 @@ function KindSection({
       ) : (
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {list.map((p) => (
-            <ProfileRow key={p.id} code={printer.code} profile={p} onEdit={onEdit} onConfirm={onConfirm} />
+            <ProfileRow key={p.id} code={printer.code} profile={p} onEdit={onEdit} onConfirm={onConfirm} onCalibrate={calibrate} />
           ))}
         </ul>
       )}
       {kind === "process" && list.length === 1 && <p className="m-0 text-[0.84rem] leading-snug text-quiet">Add or duplicate a process profile to pick a different default.</p>}
       <AddDialog kind={kind} code={printer.code} list={list} open={adding} onClose={() => setAdding(false)} />
       <SyncDialog kind={kind} printer={printer} group={group} open={syncing} onClose={() => setSyncing(false)} />
+      {kind === "filament" && <CalibrateDialog printer={printer} data={data} target={calibrating} onClose={() => setCalibrating(null)} />}
     </section>
   );
 }
@@ -197,7 +202,20 @@ function KindSection({
 const hasChanges = (o: Record<string, unknown>) => Object.keys(o).length > 0;
 const stripPrinter = (name: string) => name.replace(/ @.*$/, "");
 
-function ProfileRow({ code, profile, onEdit, onConfirm }: { code: string; profile: ProfileView; onEdit: (profile: ProfileView, colour?: ProfileColourView) => void; onConfirm: (c: Confirm) => void }) {
+function ProfileRow({
+  code,
+  profile,
+  onEdit,
+  onConfirm,
+  onCalibrate,
+}: {
+  code: string;
+  profile: ProfileView;
+  onEdit: (profile: ProfileView, colour?: ProfileColourView) => void;
+  onConfirm: (c: Confirm) => void;
+  /** Filament profiles: open the calibration box on this one. */
+  onCalibrate?: (profileId: string) => void;
+}) {
   const menu = useMenu();
   const toast = useToast();
   const duplicate = useDuplicateProfile(code);
@@ -208,6 +226,7 @@ function ProfileRow({ code, profile, onEdit, onConfirm }: { code: string; profil
 
   const items = (): MenuEntry[] => [
     { label: "Edit settings", icon: "pencil", onSelect: () => onEdit(profile) },
+    filament && onCalibrate && { label: "Calibrate", icon: "nozzle", onSelect: () => onCalibrate(profile.id) },
     {
       label: "Duplicate",
       icon: "clone",

@@ -182,6 +182,8 @@ export function useLiveUpdates() {
           void client.invalidateQueries({ queryKey: keys.roles });
         }
         if (topic === "profiles") void client.invalidateQueries({ queryKey: keys.printOptions });
+        // A calibration print finishing is a print run like any other.
+        if (topic === "history") void client.invalidateQueries({ queryKey: ["calibrations"] });
       }
     };
     const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("pretty-print-events");
