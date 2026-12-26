@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type Ref } from "react";
 
 import { Button } from "@client/ui/button";
+import { useMenu } from "@client/ui/context-menu";
+import { anchorFor } from "@client/ui/context-menu-logic";
 import { PixelIcon } from "@client/ui/pixel/icons";
 
-import { OrMark, PlusDoodle } from "./doodles";
+import { PlusDoodle } from "./doodles";
 
 /** True while files are dragged anywhere over the window. Drops land wherever they are let go. */
 export function useWindowDrop(onFiles: (files: File[]) => void) {
@@ -84,14 +86,14 @@ export function DropZone({ over, disabled, error, onBrowse, onPast }: { over: bo
       <span id="drop-what" className="block text-[0.95rem] text-quiet">
         STL, 3MF or STEP, anywhere on this page. Several at once is fine.
       </span>
-      <div className={`mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 ${over ? "invisible" : ""}`}>
-        <Button kind="main" icon="upload" onClick={onBrowse} disabled={disabled} aria-describedby={error ? "drop-error" : "drop-what"}>
+      <div className={`mt-4 flex w-full max-w-[16rem] flex-col items-stretch gap-3 ${over ? "invisible" : ""}`}>
+        <Button kind="main" icon="upload" wide onClick={onBrowse} disabled={disabled} aria-describedby={error ? "drop-error" : "drop-what"}>
           Upload files
         </Button>
         {onPast && (
           <>
-            <OrMark lines />
-            <Button icon="clock" onClick={onPast} disabled={disabled}>
+            <Divider />
+            <Button icon="clock" wide onClick={onPast} disabled={disabled}>
               Use an earlier file
             </Button>
           </>
@@ -111,21 +113,44 @@ const tile = (over: boolean) =>
     over ? "border-text bg-done-wash text-text" : "border-[color-mix(in_srgb,var(--color-faint)_70%,var(--color-rule))] bg-link-wash/50 text-quiet hover:border-link hover:bg-link-wash hover:text-text"
   }`;
 
-/** The tile after the strip's pictures: a big plus, for more files, same as dropping them. */
-export function AddTile({ over, disabled, size, onBrowse }: { over: boolean; disabled?: boolean; size: number; onBrowse: () => void }) {
+/** A soft marker wave between the two stacked ways to add files. */
+function Divider() {
   return (
-    <button type="button" disabled={disabled} onClick={onBrowse} aria-label="Upload more files" title="Upload more files" style={{ width: size, height: size }} className={tile(over)}>
-      <PlusDoodle size={Math.round(size * 0.5)} />
-    </button>
+    <svg aria-hidden viewBox="0 0 160 12" preserveAspectRatio="none" className="h-3 w-full text-text/20" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
+      <path d="M4 6Q12 1 20 6T36 6T52 6T68 6T84 6T100 6T116 6T132 6T148 6Q152 8.500 156 6" vectorEffect="non-scaling-stroke" />
+    </svg>
   );
 }
 
-/** Beside the plus, after an "or": files sent before, used again (the Slicer). */
-export function PastTile({ disabled, size, onPast }: { disabled?: boolean; size: number; onPast: () => void }) {
+/**
+ * The tile after the strip's pictures: a big plus, for more files. Where
+ * files sent before can be used again (`onPast`), it asks which: upload or earlier.
+ */
+export function AddTile({ over, disabled, size, onBrowse, onPast }: { over: boolean; disabled?: boolean; size: number; onBrowse: () => void; onPast?: () => void }) {
+  const menu = useMenu();
   return (
-    <button type="button" disabled={disabled} onClick={onPast} title="Use an earlier file" style={{ width: size, height: size }} className={`${tile(false)} px-1 text-center`}>
-      <PixelIcon name="clock" size={18} />
-      Earlier file
+    <button
+      type="button"
+      disabled={disabled}
+      aria-label="Add more files"
+      title="Add more files"
+      aria-haspopup={onPast ? "menu" : undefined}
+      style={{ width: size, height: size }}
+      className={tile(over)}
+      onClick={(e) =>
+        onPast
+          ? menu.open(
+              anchorFor(e.currentTarget.getBoundingClientRect()),
+              [
+                { label: "Upload files", icon: "upload", onSelect: onBrowse },
+                { label: "Use an earlier file", icon: "clock", onSelect: onPast },
+              ],
+              { label: "Add more files", from: e.currentTarget },
+            )
+          : onBrowse()
+      }
+    >
+      <PlusDoodle size={Math.round(size * 0.5)} />
     </button>
   );
 }

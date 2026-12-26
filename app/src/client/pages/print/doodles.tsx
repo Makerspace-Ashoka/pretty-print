@@ -39,26 +39,3 @@ export function PlusDoodle({ size = 22, className = "" }: { size?: number; class
   );
 }
 
-/**
- * "or" between two ways of doing the same thing: hand-lettered in a wobbly
- * yellow marker circle. `lines` adds a squiggle on each side, for a row with room.
- */
-export function OrMark({ lines = false, className = "" }: { lines?: boolean; className?: string }) {
-  const squiggle = (flip: boolean) => (
-    <svg aria-hidden viewBox="0 0 28 10" width={28} height={10} className={`flex-none text-text/30 ${flip ? "-scale-x-100" : ""}`} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
-      <path d="M2 5Q5.500 1.500 9 5T16 5T23 5Q24.800 6.600 26 5.400" />
-    </svg>
-  );
-  return (
-    <span className={`inline-flex flex-none items-center gap-1.5 ${className}`}>
-      {lines && squiggle(false)}
-      <span className="relative inline-grid size-8 flex-none -rotate-6 place-items-center">
-        <svg aria-hidden viewBox="0 0 32 32" width={32} height={32} className="absolute inset-0 overflow-visible">
-          <path d="M16 2.800Q28.600 3.200 29.200 15.600Q28.800 28.900 16.300 29.300Q3.200 29 2.800 16.400Q3.300 3.500 16 2.800Z" fill="#ffd23f" {...line} strokeWidth={2} />
-        </svg>
-        <span className="font-hand relative text-[0.95rem] font-bold leading-none text-on-marker">or</span>
-      </span>
-      {lines && squiggle(true)}
-    </span>
-  );
-}

@@ -2,8 +2,7 @@ import { PartThumb } from "@client/ui/part-thumb";
 import { PixelIcon } from "@client/ui/pixel/icons";
 import { colourOf } from "@shared/filaments";
 
-import { OrMark } from "./doodles";
-import { AddTile, PastTile } from "./drop-zone";
+import { AddTile } from "./drop-zone";
 import type { Draft } from "./use-parts";
 
 const SIZE = 64;
@@ -105,13 +104,8 @@ export function PartStrip({
         disabled={disabled}
         size={SIZE + 6}
         onBrowse={onBrowse}
+        onPast={onPast}
       />
-      {onPast && (
-        <>
-          <OrMark />
-          <PastTile disabled={disabled} size={SIZE + 6} onPast={onPast} />
-        </>
-      )}
     </div>
   );
 }
