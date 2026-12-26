@@ -173,7 +173,7 @@ function KindSection({
           {others.length > 0 && <p className="m-0 mt-1 text-[0.84rem] text-quiet">Shared with {others.map((p) => p.name).join(", ")}</p>}
         </div>
         <div className="flex flex-none items-center gap-1">
-          <IconButton size="s" icon="link" label={`Sync ${words.title.toLowerCase()} with other printers`} on={others.length > 0} onClick={() => setSyncing(true)} />
+          <IconButton size="s" icon="link" label={`Sync ${words.title.toLowerCase()} with other printers`} onClick={() => setSyncing(true)} />
           <IconButton icon="gear" label={words.add} onClick={() => setAdding(true)} />
         </div>
       </div>
