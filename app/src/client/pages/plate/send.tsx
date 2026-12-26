@@ -272,10 +272,10 @@ const placeWords = (source: SendSource) =>
   source.toolhead != null && !source.place ? `T${source.toolhead + 1}` : source.place.replace(/ · slot /, " · ").replace(/ spool$/, "").replace(/^External$/, "External spool");
 
 /** A filament's problem or heads-up, under the boxes. */
-function LineNote({ words, tone, slot }: { words: string; tone: "back" | "run"; slot?: number }) {
+function LineNote({ words, tone, slot }: { words: string; tone: "back" | "run" | "quiet"; slot?: number }) {
   return (
-    <p className={`m-0 flex items-start gap-1.5 text-[0.8rem] font-semibold leading-snug ${tone === "back" ? "text-back-deep" : "text-run-deep"}`}>
-      <PixelIcon name="warning" size={12} className="mt-[2px] flex-none" />
+    <p className={`m-0 flex items-start gap-1.5 text-[0.8rem] leading-snug ${tone === "back" ? "font-semibold text-back-deep" : tone === "run" ? "font-semibold text-run-deep" : "text-quiet"}`}>
+      {tone !== "quiet" && <PixelIcon name="warning" size={12} className="mt-[2px] flex-none" />}
       <span>
         {slot != null && <span className="text-text">{slot}: </span>}
         {words}
@@ -313,7 +313,8 @@ function Boxes({
   const notes = rows.flatMap(({ line, source, own, moves, stuck }) => {
     const out: Array<{ key: string; node: ReactNode }> = [];
     const slot = several ? line.slot : undefined;
-    if (stuck) out.push({ key: `${line.slot}-stuck`, node: <LineNote slot={slot} tone="back" words={stuck} /> });
+    // Not picked yet is a question, not a fault: said quietly. A spool picked that can't be used is red.
+    if (stuck) out.push({ key: `${line.slot}-stuck`, node: <LineNote slot={slot} tone={source ? "back" : "quiet"} words={stuck} /> });
     else if (own && line.warning) out.push({ key: `${line.slot}-warn`, node: <LineNote slot={slot} tone="run" words={line.warning} /> });
     if (moves)
       out.push({
@@ -362,7 +363,7 @@ function Boxes({
                   <span className="truncate text-[0.72rem] text-quiet">{line.filament.colourName}</span>
                 </>
               }
-              wrong={Boolean(stuck)}
+              wrong={Boolean(stuck && source)}
               popoverLabel={`Spool for ${line.slot}`}
               popover={sources.length ? (close) => <SourceList row={row} sources={sources} printer={printer} blockOf={blockOf} onPick={(key) => (onSpool(line.slot, key), close())} /> : undefined}
               joinNext={joinNext}
@@ -389,7 +390,7 @@ function Boxes({
 
 /** Under a box off an H2C: where it prints from ("AMS 1 · 3", "T2") and what colour is loaded there. */
 function Where({ source, toolchanger, known }: { source: SendSource | undefined; toolchanger: boolean; known: boolean }) {
-  if (!source) return <span className={`block px-1 text-[0.8rem] ${known ? "font-semibold text-back-deep" : "text-quiet"}`}>{known ? (toolchanger ? "No toolhead" : "No spool") : "Not known yet"}</span>;
+  if (!source) return <span className="block px-1 text-[0.8rem] text-quiet">{known ? (toolchanger ? "Pick a toolhead" : "Pick a spool") : "Not known yet"}</span>;
   return (
     <span className="flex min-w-0 items-center gap-1.5 px-1 text-[0.82rem] font-semibold" title={`Loaded there: ${[source.type, source.name].filter(Boolean).join(" ") || "filament"}`}>
       <Swatch hex={source.colour} size={13} />
