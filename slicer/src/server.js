@@ -10,6 +10,7 @@ import { createProgress, createTiming } from "./progress.js";
 import { readSliceInfo } from "./threemf.js";
 import { fitMatrix, moved, movement, readArranged } from "./arrange.js";
 import { readCanonicalMesh, readMesh, toBinaryStl, writePlate3mf } from "./mesh.js";
+import { bambuProjectSettings, buildCalibration, SPECS as CALIBRATION_SPECS } from "./calib.js";
 
 const PORT = Number(process.env.PORT ?? 4000);
 const DATA_DIR = path.resolve(process.env.DATA_DIR ?? "/data");
@@ -373,6 +374,104 @@ async function slicePlate(body, job) {
   }
 }
 
+/** Filament settings the caller may change for a calibration: plain names, text or lists of text, a sane number of them. */
+function checkedFilamentOverrides(value) {
+  if (value === undefined || value === null) return {};
+  if (typeof value !== "object" || Array.isArray(value)) throw Object.assign(new Error("filamentOverrides must be an object"), { status: 400 });
+  const entries = Object.entries(value);
+  if (entries.length > 600) throw Object.assign(new Error("Too many filament settings"), { status: 400 });
+  const text = (v) => typeof v === "string" && v.length <= 4000;
+  for (const [key, v] of entries) {
+    if (!/^[a-z0-9_]+$/.test(key)) throw Object.assign(new Error("A filament setting has a name the slicer will not take"), { status: 400 });
+    if (!(text(v) || (Array.isArray(v) && v.length <= 64 && v.every(text)))) throw Object.assign(new Error(`Filament setting ${key} must be text or a list of text`), { status: 400 });
+  }
+  return Object.fromEntries(entries);
+}
+
+/**
+ * Slice a calibration print: a test plate built from the models the slicers ship (calib.js), with one setting
+ * varied per object, layer or height band, sliced like any plate. Takes SlicerCalibrateRequest (see
+ * app/src/shared/calibration.ts) and answers SlicerCalibrateResult: the sliced 3MF under `output`, what it
+ * predicts, and the values printed, in order. Everything is checked here again; the app is not trusted.
+ */
+async function calibrate(body, job) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw Object.assign(new Error("A JSON object is required"), { status: 400 });
+  const test = typeof body.test === "string" ? body.test : "";
+  if (!Object.hasOwn(CALIBRATION_SPECS, test)) throw Object.assign(new Error("Unknown calibration test"), { status: 400 });
+  for (const key of ["machine", "process", "filament", "bedType"]) {
+    if (typeof body[key] !== "string" || !body[key] || body[key].length > 200) throw Object.assign(new Error(`${key} is required`), { status: 400 });
+  }
+  const output = String(body.output ?? "");
+  if (!OUTPUT_RE.test(output)) throw Object.assign(new Error("output must be plates/<name>.3mf"), { status: 400 });
+  const engine = engineOf(body);
+  const range = body.range ?? null;
+  const userFilament = checkedFilamentOverrides(body.filamentOverrides);
+
+  let machineConfig, processConfig, filamentConfig;
+  try {
+    machineConfig = resolvePreset(body.machine, engine);
+    processConfig = resolvePreset(body.process, engine);
+    filamentConfig = { ...resolvePreset(body.filament, engine), ...userFilament };
+  } catch (error) {
+    throw Object.assign(error, { status: 400 });
+  }
+  const plan = extruderPlan({ extruder: body.extruder, filaments: [body.filament], machineConfig, engine, nozzles: body.nozzles });
+  const slot = plan.slotOf(1);
+  const machine = { ...machineConfig, ...plan.machine };
+
+  const built = await buildCalibration({ test, range, engine, machine, process: processConfig, filament: filamentConfig, slot, calibDir: path.join(DATA_DIR, "calib") });
+  const filamentOverrides = { ...userFilament, ...built.filamentOverrides };
+
+  const work = path.join(WORK_DIR, `calibrate-${crypto.randomUUID()}`);
+  fs.mkdirSync(work, { recursive: true });
+  try {
+    const input = path.join(work, "plate-input.3mf");
+    // Bambu Studio's CLI only keeps custom G-code from what it takes for its own project file.
+    let projectSettings = null;
+    if (engine === "bambu" && built.customGcodes.length) {
+      projectSettings = bambuProjectSettings();
+      if (!projectSettings) throw Object.assign(new Error("This slicer install can not run that test"), { status: 422 });
+    }
+    fs.writeFileSync(input, writePlate3mf(built.objects, plan.plate, { customGcodes: built.customGcodes, projectSettings }));
+
+    const triangles = built.objects.reduce((n, o) => n + o.mesh.triangles.length / 3, 0);
+    job.progress = createProgress({ expectedMs: timing.expect(triangles) });
+    const args = [
+      "--debug", "4",
+      "--arrange", "0",
+      "--ensure-on-bed",
+      "--load-settings", `${materializePreset(body.machine, plan.machine, engine)};${materializePreset(body.process, built.processOverrides, engine)}`,
+      "--load-filaments", plan.filaments.map(() => materializePreset(body.filament, filamentOverrides, engine)).join(";"),
+      ...bedArgs(engine, body.bedType),
+      "--slice", "0",
+      "--outputdir", work,
+      "--export-3mf", "plate.3mf",
+      input,
+    ];
+    const run = await runCli(args, { cwd: work, timeoutMs: 30 * 60_000, onOutput: (l) => job.progress.feed(l), engine });
+    let out = path.join(work, "plate.3mf");
+    if (run.code !== 0 || !fs.existsSync(out)) {
+      const result = readResult(work);
+      throw Object.assign(new Error(result?.error_string || `Slicer exited with ${run.code ?? run.signal}`), { status: 422, detail: lastLines(run.output) });
+    }
+    if (built.postProcess) {
+      const changed = path.join(work, "plate-changed.3mf");
+      fs.writeFileSync(changed, built.postProcess(fs.readFileSync(out)));
+      out = changed;
+    }
+    const target = dataPath(output);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(out, target);
+    if (process.getuid?.() === 0) fs.chownSync(target, Number(process.env.APP_UID ?? 1001), Number(process.env.APP_UID ?? 1001));
+
+    timing.learn(triangles, run.ms);
+    const plate = readSliceInfo(out)?.plates?.[0];
+    return { output, bytes: fs.statSync(target).size, grams: plate?.grams ?? 0, seconds: plate?.seconds ?? 0, values: built.values, sliceMs: run.ms };
+  } finally {
+    if (!process.env.KEEP_WORK) fs.rmSync(work, { recursive: true, force: true });
+  }
+}
+
 /** The space arranging leaves between objects, in mm (the CLIs' own is about 2): room for brims and the nozzle. */
 const ARRANGE_GAP = Number(process.env.ARRANGE_GAP ?? 6);
 /** What the Bambu and Orca arrangers leave between objects by themselves, in mm. */
@@ -641,6 +740,25 @@ const server = http.createServer(async (req, res) => {
             job.state = "slicing";
             job.startedAt = Date.now();
             return slicePlate(body, job);
+          },
+          { job },
+        );
+        settle(job, "done");
+        return send(res, 200, result);
+      } catch (error) {
+        settle(job, "failed", error.message);
+        throw error;
+      }
+    }
+    if (req.method === "POST" && url.pathname === "/calibrate") {
+      const body = await readBody(req);
+      const job = track(typeof body.job === "string" && body.job ? body.job.slice(0, 120) : null);
+      try {
+        const result = await enqueue(
+          () => {
+            job.state = "slicing";
+            job.startedAt = Date.now();
+            return calibrate(body, job);
           },
           { job },
         );

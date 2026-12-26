@@ -6,12 +6,14 @@
   "description": "Worker that wraps the Bambu Studio CLI: flattens presets, slices, reads results.",
   "main": "src/server.js",
   "scripts": {
-    "start": "node src/server.js"
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.mjs"
   },
   "engines": {
     "node": ">=22"
   },
   "dependencies": {
+    "earcut": "3.0.2",
     "fflate": "0.8.2"
   }
 }

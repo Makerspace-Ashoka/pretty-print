@@ -117,7 +117,7 @@ function parseModelXml(xml) {
       for (const tm of meshMatch[1].matchAll(/<triangle\b([^>]*)\/?>/g)) {
         t.push(Number(attr(tm[1], "v1")), Number(attr(tm[1], "v2")), Number(attr(tm[1], "v3")));
       }
-      objects.set(id, { mesh: { v, t } });
+      objects.set(id, { mesh: { v, t }, name: attr(m[1], "name") });
       continue;
     }
     const components = [];
@@ -128,7 +128,7 @@ function parseModelXml(xml) {
         transform: parseTransform(attr(cm[1], "transform")),
       });
     }
-    objects.set(id, { components });
+    objects.set(id, { components, name: attr(m[1], "name") });
   }
   const items = [];
   const build = /<build\b[^>]*>([\s\S]*?)<\/build>/.exec(xml)?.[1] ?? "";
@@ -138,7 +138,11 @@ function parseModelXml(xml) {
   return { unit, objects, items };
 }
 
-function read3mf(buffer) {
+/**
+ * Walks a 3MF's build items. `meshFor(item index)` says which MeshBuilder an item's triangles go into, so one
+ * mesh takes them all or each item gets its own. Returns each item's object name, in build order.
+ */
+function walk3mf(buffer, meshFor) {
   const files = unzipSync(new Uint8Array(buffer));
   const text = (name) => {
     const key = Object.keys(files).find((k) => k.toLowerCase() === name.replace(/^\//, "").toLowerCase());
@@ -159,7 +163,7 @@ function read3mf(buffer) {
   };
 
   const root = part(start);
-  const mesh = new MeshBuilder();
+  let mesh = null;
   const walk = (partKey, objectId, transform, depth) => {
     if (depth > 16) throw Object.assign(new Error("3MF components nest too deep"), { status: 422 });
     const model = part(partKey);
@@ -183,13 +187,29 @@ function read3mf(buffer) {
   };
   const startKey = start.replace(/^\//, "");
   const items = root.items.length ? root.items : [...root.objects.keys()].map((objectId) => ({ objectId, transform: null }));
-  for (const item of items) {
+  return items.map((item, index) => {
+    mesh = meshFor(index);
     const t = item.transform ? item.transform.map((n, i) => (i >= 9 ? n * root.unit : n)) : IDENTITY;
     walk(startKey, item.objectId, t, 0);
-  }
+    return root.objects.get(item.objectId)?.name ?? null;
+  });
+}
+
+function read3mf(buffer) {
+  const mesh = new MeshBuilder();
+  walk3mf(buffer, () => mesh);
   const done = mesh.done();
   if (done.triangles.length === 0) throw Object.assign(new Error("No triangles found in the 3MF"), { status: 422 });
   return done;
+}
+
+/** A 3MF's build items, each as its own canonical mesh with the name its object has: [{ name, mesh }]. */
+export function read3mfObjects(buffer) {
+  const builders = [];
+  const names = walk3mf(buffer, (i) => (builders[i] ??= new MeshBuilder()));
+  const out = names.map((name, i) => ({ name, mesh: builders[i].done() }));
+  if (out.length === 0 || out.every((o) => o.mesh.triangles.length === 0)) throw Object.assign(new Error("No triangles found in the 3MF"), { status: 422 });
+  return out;
 }
 
 /** Any supported model file → canonical { vertices, triangles }. */
@@ -246,6 +266,52 @@ function applyColumnMajor(e, x, y, z) {
 const fmt = (n) => (Math.abs(n) < 1e-9 ? "0" : String(Math.round(n * 1e6) / 1e6));
 const xmlEscape = (s) => String(s).replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c]);
 
+/** What marks a 3MF as Bambu Studio's own; the version matches the project_settings.config calib.js takes from the app's resources. */
+const BAMBU_APP_METADATA = '<metadata name="Application">BambuStudio-01.07.03.04</metadata><metadata name="BambuStudio:3mfVersion">1</metadata>';
+const SETTING_KEY_RE = /^[a-z0-9_]+$/;
+const settingKey = (k) => {
+  if (!SETTING_KEY_RE.test(k)) throw Object.assign(new Error(`Not a setting name: ${String(k).slice(0, 40)}`), { status: 400 });
+  return k;
+};
+/** A finite number as text, for XML that must never carry anything else. */
+const numberText = (n) => {
+  if (!Number.isFinite(Number(n))) throw Object.assign(new Error("A height in the plate is not a number"), { status: 400 });
+  return String(Number(Number(n).toFixed(4)));
+};
+
+/** An object's own setting overrides, as <metadata> lines for model_settings.config. */
+function settingsXml(settings) {
+  return Object.entries(settings ?? {})
+    .map(([k, v]) => `<metadata key="${settingKey(k)}" value="${xmlEscape(String(v))}"/>`)
+    .join("");
+}
+
+/** Height-band settings in the PrusaSlicer layout both CLIs read: per object, per range, per option. */
+function layerRangesXml(entries) {
+  const body = entries
+    .map(
+      ({ id, ranges }) =>
+        `<object id="${id}">${ranges
+          .map(
+            (r) =>
+              `<range min_z="${numberText(r.minZ)}" max_z="${numberText(r.maxZ)}">${Object.entries(r.options ?? {})
+                .map(([k, v]) => `<option opt_key="${settingKey(k)}">${xmlEscape(String(v))}</option>`)
+                .join("")}</range>`,
+          )
+          .join("")}</object>`,
+    )
+    .join("\n");
+  return `<?xml version="1.0" encoding="utf-8"?>\n<objects>\n${body}\n</objects>\n`;
+}
+
+/** Custom G-code (type 4) before given layers, in Bambu Studio's own file layout. */
+function customGcodesXml(list) {
+  const layers = list
+    .map((c) => `<layer top_z="${numberText(c.topZ)}" type="4" extruder="1" color="" extra="${xmlEscape(String(c.gcode))}"/>`)
+    .join("\n");
+  return `<?xml version="1.0" encoding="utf-8"?>\n<custom_gcodes_per_layer>\n<plate>\n<plate_info id="1"/>\n${layers}\n<mode value="SingleExtruder"/>\n</plate>\n</custom_gcodes_per_layer>\n`;
+}
+
 /**
  * Plate objects → a plain 3MF the CLI loads as models.
  *
@@ -259,8 +325,19 @@ const xmlEscape = (s) => String(s).replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">
  * copies are written out as separate objects (by the caller) and each
  * object's filament goes in Metadata/model_settings.config, as Bambu Studio
  * stores it.
+ *
+ * For calibration prints an object may also carry `settings` (setting key → value, written as extra object
+ * metadata: a per-object override such as print_flow_ratio) and `layerRanges` ([{ minZ, maxZ, options: { key: value } }]:
+ * process settings for a band of the object's height, Metadata/layer_config_ranges.xml). `extras.customGcodes`
+ * ([{ topZ, gcode }]) is G-code run before the layer whose top is topZ (Metadata/custom_gcode_per_layer.xml).
+ * Keys are checked against /^[a-z0-9_]+$/ and every value is escaped, so what reaches the XML is only what was meant.
+ *
+ * Bambu Studio's CLI drops the custom G-code of a 3MF it does not take for one of its own projects (Orca keeps it),
+ * so `extras.projectSettings` (the text of a project_settings.config) makes this one look like a project: it is
+ * written as Metadata/project_settings.config, with the application metadata Bambu Studio writes. The presets given on
+ * the command line still win over it.
  */
-export function writePlate3mf(objects, plate = null) {
+export function writePlate3mf(objects, plate = null, extras = {}) {
   const parts = [];
   objects.forEach((object, index) => {
     const { vertices, triangles } = object.mesh;
@@ -292,18 +369,25 @@ export function writePlate3mf(objects, plate = null) {
   });
   const build = objects.map((_, i) => `<item objectid="${i + 1}"/>`).join("");
   const model = `<?xml version="1.0" encoding="UTF-8"?>
-<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>${parts.join("")}</resources><build>${build}</build></model>`;
+<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">${extras?.projectSettings ? BAMBU_APP_METADATA : ""}<resources>${parts.join("")}</resources><build>${build}</build></model>`;
 
   const settings = `<?xml version="1.0" encoding="UTF-8"?>
 <config>${objects
     .map(
       (o, i) =>
-        `<object id="${i + 1}"><metadata key="name" value="${xmlEscape(o.name ?? `object ${i + 1}`)}"/><metadata key="extruder" value="${Math.max(1, Number(o.filament) || 1)}"/></object>`,
+        `<object id="${i + 1}"><metadata key="name" value="${xmlEscape(o.name ?? `object ${i + 1}`)}"/><metadata key="extruder" value="${Math.max(1, Number(o.filament) || 1)}"/>${settingsXml(o.settings)}</object>`,
     )
     .join("")}${plate ? `<plate><metadata key="plater_id" value="1"/>${Object.entries(plate).map(([k, v]) => `<metadata key="${xmlEscape(k)}" value="${xmlEscape(String(v))}"/>`).join("")}</plate>` : ""}</config>`;
 
+  const files = {};
+  const ranges = objects.flatMap((o, i) => (o.layerRanges?.length ? [{ id: i + 1, ranges: o.layerRanges }] : []));
+  if (ranges.length) files["Metadata/layer_config_ranges.xml"] = strToU8(layerRangesXml(ranges));
+  if (extras?.customGcodes?.length) files["Metadata/custom_gcode_per_layer.xml"] = strToU8(customGcodesXml(extras.customGcodes));
+  if (extras?.projectSettings) files["Metadata/project_settings.config"] = strToU8(String(extras.projectSettings));
+
   return zipSync(
     {
+      ...files,
       "Metadata/model_settings.config": strToU8(settings),
       "[Content_Types].xml": strToU8(
         `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`,

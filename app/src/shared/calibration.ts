@@ -100,7 +100,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
     lookFor: "The block with the cleanest overhangs and bridges and the least stringing. Its temperature is on it.",
     reach: "all",
     // The model's blocks are 5 °C apart and say so on their sides: the step is not a choice.
-    range: { unit: "°C", decimals: 0, min: 150, max: 350, step: false, maxValues: 40 },
+    range: { unit: "°C", decimals: 0, min: 180, max: 350, step: false, maxValues: 40 },
     saves: "nozzle_temperature",
     sliced: true,
   },
