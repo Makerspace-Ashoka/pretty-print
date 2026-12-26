@@ -172,9 +172,9 @@ export function Slot({ n, colourHex, colours = null, need = false, spool, empty 
         colours={empty ? null : spool !== undefined ? (spool?.colours ?? null) : colours}
         empty={empty || spool === null}
         size={bar ? 30 : size === "panel" ? 26 : 34}
-        className={off ? "opacity-45 grayscale" : ""}
+        className={`relative z-[1] ${off ? "opacity-45 grayscale" : ""}`}
       />
-      {caption && <span className={`flex min-w-0 flex-col text-left leading-tight ${off ? "text-faint" : ""}`}>{caption}</span>}
+      {caption && <span className={`relative z-[1] flex min-w-0 flex-col text-left leading-tight ${off ? "text-faint" : ""}`}>{caption}</span>}
       {opens && <PixelIcon name="down" size={9} className="absolute bottom-1 right-1 text-quiet transition-transform group-data-[state=open]/slot:rotate-180" />}
       {linked && <Chain words={linked} corner />}
     </button>
