@@ -98,6 +98,8 @@ type SlotProps = {
   colours?: readonly string[] | null;
   /** Show the colour it asks for round the box too: a ring and a light wash of it (send). */
   need?: boolean;
+  /** What the spool shows, when not the colour it asks for: the spool it prints from (send). Null: an empty spool, none picked yet. */
+  spool?: { hex: string | null; colours?: readonly string[] | null } | null;
   /** Nothing in it yet: an empty spool, a grey tab. */
   empty?: boolean;
   /** What it is and where it prints from, for the tooltip and screen readers. */
@@ -127,7 +129,7 @@ type SlotProps = {
 };
 
 /** One filament: its box, and the control under it. */
-export function Slot({ n, colourHex, colours = null, need = false, empty = false, title, caption, on = false, blocked = null, wrong = false, popover, popoverLabel, onClick, control, linked = null, joinNext = null, remove }: SlotProps) {
+export function Slot({ n, colourHex, colours = null, need = false, spool, empty = false, title, caption, on = false, blocked = null, wrong = false, popover, popoverLabel, onClick, control, linked = null, joinNext = null, remove }: SlotProps) {
   const size = useContext(SizeOf);
   const [open, setOpen] = useState(false);
   const off = Boolean(blocked);
@@ -165,7 +167,13 @@ export function Slot({ n, colourHex, colours = null, need = false, empty = false
         </>
       )}
       <Tab n={n} colourHex={colourHex} empty={empty} />
-      <Spool3D colour={empty ? null : colourHex} colours={empty ? null : colours} empty={empty} size={bar ? 30 : size === "panel" ? 26 : 34} className={off ? "opacity-45 grayscale" : ""} />
+      <Spool3D
+        colour={empty ? null : spool !== undefined ? (spool?.hex ?? null) : colourHex}
+        colours={empty ? null : spool !== undefined ? (spool?.colours ?? null) : colours}
+        empty={empty || spool === null}
+        size={bar ? 30 : size === "panel" ? 26 : 34}
+        className={off ? "opacity-45 grayscale" : ""}
+      />
       {caption && <span className={`flex min-w-0 flex-col text-left leading-tight ${off ? "text-faint" : ""}`}>{caption}</span>}
       {opens && <PixelIcon name="down" size={9} className="absolute bottom-1 right-1 text-quiet transition-transform group-data-[state=open]/slot:rotate-180" />}
       {linked && <Chain words={linked} corner />}

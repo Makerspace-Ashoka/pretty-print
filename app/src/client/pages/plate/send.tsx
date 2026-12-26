@@ -354,6 +354,7 @@ function Boxes({
               colourHex={line.filament.colourHex}
               colours={boxGradient(line.filament, [])}
               need
+              spool={source ? { hex: source.colour, colours: source.colour?.slice(0, 7).toUpperCase() === line.filament.colourHex.slice(0, 7).toUpperCase() ? boxGradient(line.filament, []) : null } : sources.length ? null : undefined}
               title={`${line.slot}: ${fam} · ${line.filament.colourName}${source ? `, from ${source.place || placeWords(source)}` : ""}`}
               caption={
                 <>
