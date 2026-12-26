@@ -288,8 +288,9 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
           const printer = printerOf(t.key);
           const view = viewFor(printer.code);
           if (!canPaintColour(printer, view)) return [t.key, { filaments: t.filaments, base: {} as Record<string, number> }];
+          // Just the plate's own boxes, as saved: the printer's other spools are not added back (+ adds one).
           // In the printer's order: its parts' colours, walls' and supports' slots and box 1's profile follow (see below).
-          const { filaments, slotMap, moved } = orderPalette(reopenPalette(t.filaments, printer, view), printer, view);
+          const { filaments, slotMap, moved } = orderPalette(t.filaments, printer, view);
           return [t.key, { filaments, base: {} as Record<string, number>, slotMap: moved ? slotMap : undefined }];
         }
         const printer = printerOf(t.key);
