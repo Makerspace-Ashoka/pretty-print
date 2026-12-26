@@ -60,8 +60,12 @@ type Props = {
   advice: string | null;
   /** The colour a part is drawn in when it has no colour of its own (a one-colour plate). */
   colour: string;
+  /** That colour's gradient, when it is a gradient filament: its colours, bottom to top. */
+  stops?: readonly string[] | null;
   /** Each filament slot's colour, slot 1 first: a part is drawn in its base slot's, with painted slots on top. */
   slotColours?: readonly string[];
+  /** Each slot's gradient, as `stops`; null for a plain one. */
+  slotStops?: readonly (readonly string[] | null)[];
   /** Painting colour: the slot a left-drag paints, and what it is called. */
   brush?: { slot: number; name: string };
   /** "motor_mount_v3.stl, J-7K3QX-2 copy 3", for reading aloud. */
@@ -91,7 +95,7 @@ export function hotZonesOf(reach: readonly number[] | null, bed: Pick<PrinterBed
 }
 
 /** The bed with everything on it. Hold an object and drag it; click one for more. */
-export function Stage({ bed, placed, trouble, advice, colour, slotColours = [], brush: colourBrush, nameOf, selected, onPick, tool, onTool, onMove, onTurn, onScale, onPaint, onColour, menuFor, tower }: Props) {
+export function Stage({ bed, placed, trouble, advice, colour, stops = null, slotColours = [], slotStops = [], brush: colourBrush, nameOf, selected, onPick, tool, onTool, onMove, onTurn, onScale, onPaint, onColour, menuFor, tower }: Props) {
   // The tools work on one object at a time: the only one picked.
   const chosen = selected.size === 1 ? (placed.find((p) => selected.has(p.copy.id)) ?? null) : null;
   // Painting supports or colour: only that object, on its own, with nothing else to touch.
@@ -255,7 +259,9 @@ export function Stage({ bed, placed, trouble, advice, colour, slotColours = [], 
             key={partId}
             copies={shown.filter((p) => p.copy.partId === partId)}
             colour={colour}
+            stops={stops}
             slotColours={slotColours}
+            slotStops={slotStops}
             brushSlot={colourBrush?.slot ?? 1}
             selected={selected}
             wrong={painting ? NO_TROUBLE : wrong}
@@ -767,7 +773,9 @@ const MARKS = { enforce: "#00c2a0", block: "#ff3d7f", under: "#ffd23f" };
 function PartCopies({
   copies,
   colour,
+  stops,
   slotColours,
+  slotStops,
   brushSlot,
   selected,
   chosen,
@@ -789,7 +797,9 @@ function PartCopies({
 }: {
   copies: Placed[];
   colour: string;
+  stops: readonly string[] | null;
   slotColours: readonly string[];
+  slotStops: readonly (readonly string[] | null)[];
   brushSlot: number;
   selected: ReadonlySet<string>;
   /** The one object the tools work on. */
@@ -847,6 +857,7 @@ function PartCopies({
   const base = pose.paint.colour?.base ?? 1;
   const colourMask = useMemo(() => colourToMask(pose.paint.colour, triangleCount), [pose.paint.colour, triangleCount]);
   const bodyColour = slotColours[base - 1] ?? colour;
+  const bodyStops = slotColours[base - 1] ? (slotStops[base - 1] ?? null) : stops;
   const patches = useMemo(
     () => paintedSlots(colourMask).flatMap((slot) => {
       const shape = maskedTriangles(geometry, colourMask, slot);
@@ -979,7 +990,8 @@ function PartCopies({
             key={id}
             placed={item}
             colour={bodyColour}
-            patches={patches.map((p) => ({ geometry: p.shape, colour: slotColours[p.slot - 1] ?? colour }))}
+            stops={bodyStops}
+            patches={patches.map((p) => ({ geometry: p.shape, colour: slotColours[p.slot - 1] ?? colour, stops: slotColours[p.slot - 1] ? slotStops[p.slot - 1] : stops }))}
             look={wrong.has(id) ? "wrong" : isPicked ? "picked" : "plain"}
             mode={tool ? "tool" : "drag"}
             onPick={(adding) => onPick(id, adding)}

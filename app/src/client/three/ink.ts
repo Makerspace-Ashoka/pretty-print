@@ -166,30 +166,65 @@ export function drawnColour(hex: string): Color {
   return c;
 }
 
-function tones(colour: string) {
+/**
+ * Where a model stands, for a gradient: its bottom and top on the plate (mm, at rest) and how far it is
+ * lifted now. Shared by a model and its painted patches, so they blend alike.
+ */
+export type Height = { from: { value: number }; to: { value: number }; rise: { value: number } };
+export const makeHeight = (): Height => ({ from: { value: 0 }, to: { value: 1 }, rise: { value: 0 } });
+
+/** Up to this many colours in a gradient (as profile colours allow). */
+const MAX_STOPS = 4;
+
+function tones(colour: string, height: Height = makeHeight()) {
   return new ShaderMaterial({
     side: DoubleSide,
     polygonOffset: true,
     polygonOffsetFactor: 1.5,
     polygonOffsetUnits: 1.5,
-    uniforms: { colour: { value: drawnColour(colour) }, warn: { value: 0 }, scale: { value: 1 } },
+    uniforms: {
+      colour: { value: drawnColour(colour) },
+      stops: { value: Array.from({ length: MAX_STOPS }, () => new Color()) },
+      count: { value: 0 },
+      zFrom: height.from,
+      zTo: height.to,
+      rise: height.rise,
+      warn: { value: 0 },
+      scale: { value: 1 },
+    },
     vertexShader: /* glsl */ `
       varying vec3 vNormal;
+      varying float vZ;
       void main() {
         vNormal = normalMatrix * normal;
+        vZ = (modelMatrix * vec4(position, 1.0)).z;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 colour;
+      uniform vec3 stops[${MAX_STOPS}];
+      uniform float count;
+      uniform float zFrom;
+      uniform float zTo;
+      uniform float rise;
       uniform float warn;
       uniform float scale;
       varying vec3 vNormal;
+      varying float vZ;
       void main() {
         vec3 n = normalize(vNormal);
         if (!gl_FrontFacing) n = -n;
         // The light hangs over the viewer's left shoulder, whichever way the model turns.
         float l = dot(n, normalize(vec3(-0.45, 0.78, 0.55)));
-        vec3 base = mix(colour, vec3(1.0, 0.09, 0.05), warn);
+        // A gradient filament changes as it prints upward: its colours blend from the bottom to the top.
+        vec3 own = colour;
+        if (count > 1.5) {
+          float f = clamp((vZ - rise - zFrom) / max(zTo - zFrom, 0.001), 0.0, 1.0) * (count - 1.0);
+          own = mix(stops[0], stops[1], clamp(f, 0.0, 1.0));
+          if (count > 2.5) own = mix(own, stops[2], clamp(f - 1.0, 0.0, 1.0));
+          if (count > 3.5) own = mix(own, stops[3], clamp(f - 2.0, 0.0, 1.0));
+        }
+        vec3 base = mix(own, vec3(1.0, 0.09, 0.05), warn);
         float tone = l > 0.5 ? 1.0 : l > 0.02 ? 0.72 : 0.48;
         // Hatching where it is darkest.
         float stripe = mod(gl_FragCoord.x + gl_FragCoord.y * 0.9, 10.0 * scale);
@@ -261,6 +296,10 @@ export type InkModel = {
   /** The mesh to point at: its triangles are in the file's order. */
   body: Mesh;
   setColour(hex: string): void;
+  /** Draw it as a gradient of these colours, bottom to top; null or one colour: plain. */
+  setStops(stops: readonly string[] | null | undefined): void;
+  /** Where it stands, for a gradient. Hand it to its patches too. */
+  height: Height;
   /** plain, picked (a thick pink line), or wrong (red). */
   setLook(look: "plain" | "picked" | "wrong"): void;
   /** Free this model's materials. The geometry belongs to the load cache. */
@@ -272,7 +311,8 @@ const LINE = 2.6;
 /** One drawn model. Many can share a geometry, so copies are cheap. */
 export function makeInkModel(geometry: BufferGeometry, colour: string): InkModel {
   const { creases } = prepareInk(geometry);
-  const fill = tones(colour);
+  const height = makeHeight();
+  const fill = tones(colour, height);
   const ink = outline(LINE);
   const body = new Mesh(geometry, fill);
   const shell = new Mesh(geometry, ink);
@@ -303,6 +343,8 @@ export function makeInkModel(geometry: BufferGeometry, colour: string): InkModel
     object,
     body,
     setColour: (hex) => fill.uniforms.colour!.value.copy(drawnColour(hex)),
+    setStops: (stops) => setStops(fill, stops),
+    height,
     setLook: (look) => {
       ink.uniforms.width!.value = look === "plain" ? LINE : LINE * 1.9;
       ink.uniforms.ink!.value.set({ plain: INK, picked: PICKED, wrong: WRONG }[look]);
@@ -348,15 +390,15 @@ export function maskedTriangles(geometry: BufferGeometry, mask: Uint8Array, valu
  * The marker tones for a colour painted on a model: the same shading as the model under it, drawn just in
  * front of it (the model itself is pushed back a little), so the ink lines stay on top of both.
  */
-export function patchMaterial(colour: string): ShaderMaterial {
-  const material = tones(colour);
+export function patchMaterial(colour: string, height?: Height): ShaderMaterial {
+  const material = tones(colour, height);
   material.polygonOffset = false;
   return material;
 }
 
 /** A patch of painted colour (from maskedTriangles) as a mesh to put beside the model's own. Dispose its material and geometry when done. */
-export function makePatch(shape: BufferGeometry, colour: string): Mesh<BufferGeometry, ShaderMaterial> {
-  const material = patchMaterial(colour);
+export function makePatch(shape: BufferGeometry, colour: string, height?: Height): Mesh<BufferGeometry, ShaderMaterial> {
+  const material = patchMaterial(colour, height);
   const mesh = new Mesh(shape, material);
   mesh.raycast = () => {};
   // Hatching as fine as the model's, whatever the screen.
@@ -368,6 +410,14 @@ export function makePatch(shape: BufferGeometry, colour: string): Mesh<BufferGeo
 
 /** Set a patch's colour, as a model's setColour does. */
 export const setPatchColour = (material: ShaderMaterial, hex: string) => material.uniforms.colour!.value.copy(drawnColour(hex));
+
+/** A model's or patch's gradient: its colours bottom to top, or plain with fewer than two. */
+export function setStops(material: ShaderMaterial, stops: readonly string[] | null | undefined) {
+  const list = (stops ?? []).slice(0, MAX_STOPS);
+  const slots = material.uniforms.stops!.value as Color[];
+  list.forEach((hex, i) => slots[i]!.copy(drawnColour(hex)));
+  material.uniforms.count!.value = list.length > 1 ? list.length : 0;
+}
 
 /** Free everything drawn under an object that this file did not make (planes, textures). */
 export function disposeTree(root: Object3D) {

@@ -64,11 +64,13 @@ import { bestFilament, loadRemembered, modelColour, mustPickFilament, saveRememb
 import { keepTowerOnBed, towerBox, towerHits } from "./prime-tower";
 import {
   boxBlock,
+  boxGradient,
   boxForPart,
   canPaintColour,
   capacityOf,
   emptyBox,
   fromSpool,
+  gradientOf,
   isEmptyBox,
   lookOf,
   looseExtruder,
@@ -250,6 +252,16 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     if (first && spoolsHere(key).some((s) => fromSpool(first, s))) return first.colourHex;
     return c ? modelColour(printerOf(key), c, colourOf(t.material, t.colourName)?.id ?? null, first?.colourHex ?? t.colourHex) : t.colourHex;
   };
+  /** The gradient those models are drawn in, when colourOn is a gradient filament's: its colours, bottom to top. */
+  const colourStopsOn = (key: string) => {
+    const t = tabs.find((x) => x.key === key) ?? here;
+    const c = choices[key];
+    const hex = colourOn(key);
+    if (c?.spoolColourId && c.spoolColourId !== NO_COLOUR_SETTINGS) return gradientOf(t.material, c.spoolColourId, hex);
+    const first = filaments[key]?.find((f) => !isEmptyBox(f));
+    if (first) return boxGradient(first, spoolsHere(key)) ?? gradientOf(t.material, t.colourName, hex);
+    return gradientOf(t.material, t.colourName, hex);
+  };
   const bedOf = (key: string) => printerOf(key).bed;
 
   /* ----- each tab's filaments: the spools loaded, and the colours the plate prints in ----- */
@@ -289,6 +301,8 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
   const setFilamentsOf = (key: string, list: PlateFilament[]) => setFilaments((all) => ({ ...all, [key]: list }));
   /** The colour each slot is drawn in on this tab, slot 1 first; a one-colour plate's as its settings say (see drawColour). */
   const slotColoursOf = (key: string) => (filaments[key] ?? []).map((f) => f.colourHex);
+  /** Each slot's gradient, as slotColoursOf; null for a plain one. */
+  const slotStopsOf = (key: string) => (filaments[key] ?? []).map((f) => boxGradient(f, spoolsHere(key)));
 
   /* ----- the models ----- */
 
@@ -1810,7 +1824,9 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
                 trouble={trouble}
                 advice={advice}
                 colour={colourOn(tab)}
+                stops={colourStopsOn(tab)}
                 slotColours={colourHere ? slotColoursOf(tab) : undefined}
+                slotStops={colourHere ? slotStopsOf(tab) : undefined}
                 brush={{ slot: brush, name: brushName(brush) }}
                 nameOf={nameOf}
                 selected={picked}

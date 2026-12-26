@@ -178,6 +178,29 @@ export const looseFilament = (material: string, colourName: string, colourHex: s
 export const fromSpool = (filament: Pick<PlateFilament, "tray" | "extruder">, spool: Spool) =>
   spool.tray !== null ? filament.tray === spool.tray : filament.tray === null && filament.extruder === spool.toolhead;
 
+const sameHex = (a: string | null | undefined, b: string | null | undefined) => Boolean(a && b && a.slice(0, 7).toUpperCase() === b.slice(0, 7).toUpperCase());
+
+/**
+ * A gradient colour's stops, by its id or name in a material on offer; null for a plain one. With `hex`, only
+ * when the gradient starts with it (a gradient's id is its first stop): the colour drawn is that gradient.
+ */
+export function gradientOf(material: string | null | undefined, idOrName: string | null | undefined, hex?: string): string[] | null {
+  const stops = colourOf(material, idOrName)?.stops;
+  return stops && stops.length > 1 && (!hex || sameHex(stops[0], hex)) ? stops : null;
+}
+
+/** A loaded spool's gradient: the colours the printer reports, else the gradient colour its profile matched. */
+export const spoolGradient = (spool: Spool): string[] | null => (spool.colourStops && spool.colourStops.length > 1 ? spool.colourStops : gradientOf(spool.type, spool.colourId));
+
+/** A filament box's gradient, when it prints one: from its spool, else from the colour picked for it. */
+export function boxGradient(box: PlateFilament, spools: readonly Spool[]): string[] | null {
+  if (isEmptyBox(box)) return null;
+  const spool = spools.find((s) => fromSpool(box, s));
+  if (spool && sameHex(spool.colourHex, box.colourHex)) return spoolGradient(spool);
+  const picked = box.spoolColourId && box.spoolColourId !== "none" ? box.spoolColourId : null;
+  return (picked && gradientOf(box.material, picked, box.colourHex)) || gradientOf(box.material, box.colourName, box.colourHex);
+}
+
 /** The slot (from 1) of the plate's filament printing from this spool, or 0 when none does. */
 export const slotOfSpool = (filaments: readonly PlateFilament[], spool: Spool) => filaments.findIndex((f) => fromSpool(f, spool)) + 1;
 
