@@ -24,7 +24,8 @@ export type Thumbable = { id: string; title: string; pictureUrl: string | null; 
 
 const asked = new Set<string>();
 
-export function PartThumb({ part, size = 48, draw, className = "" }: { part: Thumbable; size?: number; draw?: (part: Thumbable) => void; className?: string }) {
+/** `tip` false: no name on hover (a row that already says it). */
+export function PartThumb({ part, size = 48, draw, className = "", tip = true }: { part: Thumbable; size?: number; draw?: (part: Thumbable) => void; className?: string; tip?: boolean }) {
   const [broken, setBroken] = useState(false);
   useEffect(() => {
     if (!part.pictureUrl && draw && !asked.has(part.id)) {
@@ -37,7 +38,7 @@ export function PartThumb({ part, size = 48, draw, className = "" }: { part: Thu
     <span
       className={`px squared relative grid flex-none place-items-center overflow-hidden bg-(--ui-picture) [--px-c:var(--color-ink)] ${size < 44 ? "[--px-b:1.5px] [--px-r:5px]" : "[--px-r:8px]"} ${className}`}
       style={{ width: size, height: size }}
-      title={part.title}
+      title={tip ? part.title : undefined}
     >
       {show ? (
         <img src={part.pictureUrl!} alt="" draggable={false} onError={() => setBroken(true)} className="size-full object-contain p-[6%]" />

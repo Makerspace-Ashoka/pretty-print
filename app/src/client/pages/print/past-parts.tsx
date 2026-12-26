@@ -78,12 +78,18 @@ function Body({ onClose, room, onAdd }: { onClose: () => void; room: number; onA
           <ul className="m-0 list-none p-0">
             {rows.map(({ job, part }) => {
               const on = picked.has(part.id);
+              const off = !on && full;
               return (
-                <li key={part.id} className={`flex items-center gap-3 border-b border-rule px-3 py-2 last:border-b-0 ${on ? "bg-link-wash/60" : ""}`}>
-                  <Checkbox checked={on} disabled={!on && full} label={`Use ${part.modelName} from ${job.title}`} onChange={(next) => flip(part, next)} />
-                  <PartThumb part={{ id: part.id, title: part.modelName, pictureUrl: part.pictureUrl, colourHex: part.colourHex }} size={40} />
+                // The whole row picks it; the checkbox stops its own click from reaching here.
+                <li
+                  key={part.id}
+                  onClick={() => !off && flip(part, !on)}
+                  className={`flex select-none items-center gap-3 border-b border-rule px-3 py-2 last:border-b-0 ${off ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-link-wash/40"} ${on ? "bg-link-wash/60" : ""}`}
+                >
+                  <Checkbox checked={on} disabled={off} label={`Use ${part.modelName} from ${job.title}`} onChange={(next) => flip(part, next)} />
+                  <PartThumb part={{ id: part.id, title: part.modelName, pictureUrl: part.pictureUrl, colourHex: part.colourHex }} size={40} tip={false} />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-[0.9rem] font-semibold" title={part.modelName}>
+                    <div className="truncate text-[0.9rem] font-semibold">
                       {part.modelName}
                     </div>
                     <div className="flex min-w-0 items-center gap-1.5 text-[0.8rem] text-quiet">
@@ -96,7 +102,7 @@ function Body({ onClose, room, onAdd }: { onClose: () => void; room: number; onA
                           <span aria-hidden>·</span>
                         </>
                       )}
-                      <span className="truncate" title={job.title}>
+                      <span className="truncate">
                         {job.title}
                       </span>
                       <span aria-hidden>·</span>
