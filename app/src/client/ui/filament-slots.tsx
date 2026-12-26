@@ -54,13 +54,13 @@ function Tab({ n, colourHex, empty }: { n: number; colourHex: string | null; emp
 }
 
 /** The small square box for one filament: its number on its colour, and the colour as a spool. */
-export function FilamentBox({ slot, colourHex, empty = false, size = 44 }: { slot: number; colourHex: string | null; empty?: boolean; size?: number }) {
+export function FilamentBox({ slot, colourHex, colours, empty = false, size = 44 }: { slot: number; colourHex: string | null; colours?: readonly string[] | null; empty?: boolean; size?: number }) {
   return (
     <span
       className={`px relative grid flex-none place-items-center overflow-hidden [--px-b:1.5px] [--px-r:8px] ${empty ? "bg-transparent [--px-c:var(--ui-off-edge)]" : "bg-well [--px-c:var(--color-ink)]"}`}
       style={{ width: size, height: size }}
     >
-      <Spool3D colour={empty ? null : colourHex} empty={empty} size={size - 12} />
+      <Spool3D colour={empty ? null : colourHex} colours={empty ? null : colours} empty={empty} size={size - 12} />
       <Tab n={slot} colourHex={colourHex} empty={empty} />
     </span>
   );
@@ -92,6 +92,8 @@ type SlotProps = {
   /** The number on its tab (its slot, from 1). */
   n: number;
   colourHex: string | null;
+  /** A gradient filament's colours: the spool is wound in them. */
+  colours?: readonly string[] | null;
   /** Nothing in it yet: an empty spool, a grey tab. */
   empty?: boolean;
   /** What it is and where it prints from, for the tooltip and screen readers. */
@@ -121,7 +123,7 @@ type SlotProps = {
 };
 
 /** One filament: its box, and the control under it. */
-export function Slot({ n, colourHex, empty = false, title, caption, on = false, blocked = null, wrong = false, popover, popoverLabel, onClick, control, linked = null, joinNext = null, remove }: SlotProps) {
+export function Slot({ n, colourHex, colours = null, empty = false, title, caption, on = false, blocked = null, wrong = false, popover, popoverLabel, onClick, control, linked = null, joinNext = null, remove }: SlotProps) {
   const size = useContext(SizeOf);
   const [open, setOpen] = useState(false);
   const off = Boolean(blocked);
@@ -153,7 +155,7 @@ export function Slot({ n, colourHex, empty = false, title, caption, on = false, 
       }`}
     >
       <Tab n={n} colourHex={colourHex} empty={empty} />
-      <Spool3D colour={empty ? null : colourHex} empty={empty} size={bar ? 30 : size === "panel" ? 26 : 34} className={off ? "opacity-45 grayscale" : ""} />
+      <Spool3D colour={empty ? null : colourHex} colours={empty ? null : colours} empty={empty} size={bar ? 30 : size === "panel" ? 26 : 34} className={off ? "opacity-45 grayscale" : ""} />
       {caption && <span className={`flex min-w-0 flex-col text-left leading-tight ${off ? "text-faint" : ""}`}>{caption}</span>}
       {opens && <PixelIcon name="down" size={9} className="absolute bottom-1 right-1 text-quiet transition-transform group-data-[state=open]/slot:rotate-180" />}
       {linked && <Chain words={linked} corner />}

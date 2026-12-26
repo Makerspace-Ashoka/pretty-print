@@ -18,6 +18,7 @@ import { isToolchanger, nozzleChoices, nozzleLabel, plateSize, sendProblem } fro
 import { family } from "@shared/tray-match";
 
 import { HotendPicker } from "./hotend-picker";
+import { boxGradient } from "../plate-builder/filaments";
 import { ensurePrinterPicture } from "../plates/printer-picture";
 import { SyncButton } from "../printers/sync-button";
 import {
@@ -349,6 +350,7 @@ function Boxes({
               key={line.slot}
               n={line.slot}
               colourHex={line.filament.colourHex}
+              colours={boxGradient(line.filament, [])}
               title={`${line.slot}: ${fam} · ${line.filament.colourName}${source ? `, from ${source.place || placeWords(source)}` : ""}`}
               caption={
                 <>

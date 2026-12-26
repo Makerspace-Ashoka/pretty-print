@@ -21,7 +21,7 @@ import { BED_TYPES, BRIM_MODES, INFILL_PATTERNS, IRONING_MODES, SEAM_AND_COLOUR_
 
 import { NozzleHeads, headsOf } from "../plate/nozzle-heads";
 import { ColourSettings, SeamSettings } from "./colour-settings";
-import { isEmptyBox, materialOfSpool, paletteName, type Spool } from "./filaments";
+import { boxGradient, isEmptyBox, materialOfSpool, paletteName, spoolGradient, type Spool } from "./filaments";
 import type { TowerBox } from "./prime-tower";
 import { pickable } from "./pickable";
 import { isCustom, mustPickFilament, nozzleSizesOf, nozzleWarning, onPrinter, parseProcess, presetSettings, profileLabel, profilesOf, qualityOf, settle, settleNozzle, withProfile, type Choices, type Printer } from "./choices";
@@ -556,6 +556,7 @@ function FilamentBoxes({ printer, boxes, plateProfile }: { printer: Printer; box
               key={slot}
               n={slot}
               colourHex={f.colourHex}
+              colours={boxGradient(f, boxes.spools(slot).map((s) => s.spool))}
               empty={empty}
               title={title}
               wrong={!empty && !known}
@@ -692,7 +693,7 @@ function LoadedSpools({ spools, toolchanger, onPick }: { spools: BoxSpool[]; too
                         on ? "bg-link-wash text-link" : off ? "cursor-not-allowed" : "cursor-pointer hover:bg-text/[0.06]"
                       }`}
                     >
-                      <Spool3D colour={empty ? null : spool.colourHex} colours={spool.colourStops} empty={empty} size={26} className={off ? "opacity-45 grayscale" : ""} />
+                      <Spool3D colour={empty ? null : spool.colourHex} colours={spoolGradient(spool)} empty={empty} size={26} className={off ? "opacity-45 grayscale" : ""} />
                       <span className={`tnum max-w-full truncate text-[0.72rem] font-semibold leading-none ${off && !on ? "text-faint" : ""}`}>{rowAndCell(spool.place).cell}</span>
                       <span className={`max-w-full truncate text-[0.64rem] leading-none ${on ? "" : alsoWords ? "text-text" : "text-faint"}`}>{empty ? "Empty" : alsoWords || spool.type}</span>
                     </button>

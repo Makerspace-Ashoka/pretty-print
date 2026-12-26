@@ -1526,6 +1526,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
               key={slot}
               n={slot}
               colourHex={f.colourHex}
+              colours={boxGradient(f, spoolsHere(tab))}
               empty={empty}
               on={brush === slot}
               blocked={boxWhy(slot)}
