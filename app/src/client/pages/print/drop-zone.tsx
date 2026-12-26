@@ -86,7 +86,7 @@ export function DropZone({ over, disabled, error, onBrowse, onPast }: { over: bo
       </span>
       <div className={`mt-4 flex flex-wrap justify-center gap-2 ${over ? "invisible" : ""}`}>
         <Button kind="main" icon="upload" onClick={onBrowse} disabled={disabled} aria-describedby={error ? "drop-error" : "drop-what"}>
-          Choose files
+          Upload files
         </Button>
         {onPast && (
           <Button icon="clock" onClick={onPast} disabled={disabled}>
