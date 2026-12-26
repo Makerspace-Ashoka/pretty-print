@@ -3,6 +3,7 @@
  * CLI. Paths are relative to the shared data volume.
  */
 import type { PartPaint } from "@shared/api";
+import type { SlicerCalibrateRequest, SlicerCalibrateResult } from "@shared/calibration";
 import type { PrinterBed } from "@shared/geometry/printers";
 
 const SLICER_URL = process.env.SLICER_URL ?? "http://localhost:4400";
@@ -213,6 +214,15 @@ export function slicePlate(request: SliceRequest) {
     "/slice",
     { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request) },
     45 * 60_000,
+  );
+}
+
+/** Build one calibration test and slice it; the slicer writes the 3MF to `request.output` and answers the values it printed. */
+export function calibrateSlice(request: SlicerCalibrateRequest) {
+  return call<SlicerCalibrateResult>(
+    "/calibrate",
+    { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request) },
+    20 * 60_000,
   );
 }
 

@@ -717,7 +717,7 @@ export type PrintOptions = Array<{
 /* ---------- live updates and errors ---------- */
 
 /** What the live-updates stream (GET /api/events) announces. */
-export type Topic = "jobs" | "plates" | "printers" | "queue" | "history" | "profiles" | "users" | "filaments";
+export type Topic = "jobs" | "plates" | "printers" | "queue" | "history" | "profiles" | "users" | "filaments" | "calibrations";
 
 export type ApiError = {
   error: string;

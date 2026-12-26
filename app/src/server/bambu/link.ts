@@ -142,6 +142,8 @@ export class PrinterLink {
     commandsAllowed: null,
   };
   private acks = new Map<string, (ack: Ack) => void>();
+  /** Whole replies to `ask`, by the sequence id of the request. */
+  private replies = new Map<string, (reply: Json) => void>();
   private lastPushAll = 0;
 
   constructor(readonly config: LinkConfig) {}
@@ -237,6 +239,27 @@ export class PrinterLink {
     return reply;
   }
 
+  /**
+   * Send a "print" command and wait for the printer's whole reply (not only its verdict), for commands that
+   * answer with data. Resolves null if it does not answer in time.
+   */
+  async ask(command: string, fields: Json = {}, timeoutMs = 10_000): Promise<Json | null> {
+    const sequenceId = nextSequence();
+    const reply = new Promise<Json | null>((resolve) => {
+      const timer = setTimeout(() => {
+        this.replies.delete(sequenceId);
+        resolve(null);
+      }, timeoutMs);
+      this.replies.set(sequenceId, (answer) => {
+        clearTimeout(timer);
+        this.replies.delete(sequenceId);
+        resolve(answer);
+      });
+    });
+    await this.publish({ print: { sequence_id: sequenceId, command, ...fields } });
+    return reply;
+  }
+
   /** Ask for a full report now; reconnect first if the connection is down. */
   sync() {
     if (!this.client) return this.start();
@@ -272,6 +295,7 @@ export class PrinterLink {
         errCode: num(print.err_code) ?? undefined,
       });
     }
+    if (typeof print.sequence_id === "string" && this.replies.has(print.sequence_id)) this.replies.get(print.sequence_id)!(print);
     if (typeof print.command === "string" && print.command !== "push_status") return;
     keepBothNozzles(this.report, print);
     merge(this.report, print);

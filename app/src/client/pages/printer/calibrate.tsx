@@ -96,7 +96,7 @@ export function CalibrateDialog({ printer, data, target, onClose }: { printer: P
 
 function NewTest({ printer, data, from, onSent, onClose }: { printer: PrinterView; data: PrinterProfiles; from: string | null; onSent: () => void; onClose: () => void }) {
   const start = useStartCalibration(printer.code);
-  const tests = testsFor(printer.engine);
+  const tests = testsFor(printer.engine, printer.model);
   const profiles = data.filaments;
 
   const [profileId, setProfileId] = useState<string | null>(() => profiles.find((p) => p.id === from)?.id ?? profiles[0]?.id ?? null);

@@ -166,9 +166,14 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
 };
 
-/** The tests a printer can run, in the order the picker lists them. */
-export function testsFor(engine: PrinterEngine): TestSpec[] {
-  return CALIBRATION_TESTS.map((id) => TESTS[id]).filter((t) => t.reach === "all" || t.reach === engine);
+/** Models whose firmware takes the `extrusion_cali` command (Bambu Studio: SERIES_X1, or the i3 arch: A1). The H2 series, P2S and P1 run it from a file instead. */
+export function supportsAutoPa(model: string): boolean {
+  return /\b(X1|A1)(?![0-9])/i.test(model);
+}
+
+/** The tests a printer can run, in the order the picker lists them. Given its model, the printer's own test only where it takes it. */
+export function testsFor(engine: PrinterEngine, model?: string): TestSpec[] {
+  return CALIBRATION_TESTS.map((id) => TESTS[id]).filter((t) => (t.reach === "all" || t.reach === engine) && (t.id !== "bambu-auto-pa" || model === undefined || supportsAutoPa(model)));
 }
 
 export type Range = { start: number; end: number; step: number | null };

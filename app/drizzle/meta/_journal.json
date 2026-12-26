@@ -176,6 +176,13 @@
       "when": 1798300914728,
       "tag": "0024_delete_cancelled_plates",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798323424769,
+      "tag": "0025_daffy_pestilence",
+      "breakpoints": true
     }
   ]
 }

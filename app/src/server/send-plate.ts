@@ -6,13 +6,13 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { getLink } from "@server/bambu/monitor";
 import { uploadAndPrint } from "@server/bambu/send";
 import { db } from "@server/db";
-import { plates } from "@server/db/schema";
+import { plates, type Printer } from "@server/db/schema";
 import { announce } from "@server/events";
 import { HttpError } from "@server/http";
 import { linkConfigured, linkKindOf } from "@server/links/config";
 import { extractGcode } from "@server/links/gcode-file";
 import { addPlateThumbnails } from "@server/links/gcode-thumbnails";
-import type { OtherLink } from "@server/links/monitor";
+import type { AnyLink, OtherLink } from "@server/links/monitor";
 import { filamentMapOf, getPlateById, runSlice, type PlateRow } from "@server/plates";
 import { trayMatchFor } from "@server/profiles";
 import { traySlicedWarning } from "@server/profile-resolve";
@@ -40,6 +40,24 @@ export function chosenFilaments(plate: Pick<PlateRow, "filaments" | "material" |
 }
 
 /**
+ * Whether a printer can start a print now, as sendPlate and calibration runs both ask: not under maintenance, not
+ * removed, connected and set up, answering, and idle. Answers its live link, or the HTTP error saying why not.
+ */
+export function printerCanTake(printer: Printer): AnyLink {
+  if (printer.maintenance) throw new HttpError(409, `${printer.name} is under maintenance.`);
+  if (printer.archivedAt) throw new HttpError(409, `${printer.name} was removed.`);
+  if (printer.link === "none" || !["bambu", "moonraker", "prusalink"].includes(printer.link)) {
+    throw new HttpError(409, `${printer.name} is not connected. Download the G-code from the plate page and print it from a card.`);
+  }
+  if (printer.link === "bambu" && !linkConfigured(printer)) throw new HttpError(409, `The ${printer.name} is not set up yet. Add its details on the Printers page.`);
+  if (printer.link !== "bambu" && (!printer.host || (printer.link === "prusalink" && !printer.apiKey))) throw new HttpError(409, `The ${printer.name} is not set up yet. Add its details on the Printers page.`);
+  const link = getLink(printer.id);
+  if (!link || link.state.connection !== "online") throw new HttpError(409, `The ${printer.name} is not answering right now.`);
+  if (!IDLE.has(link.state.gcodeState ?? "IDLE")) throw new HttpError(409, `The ${printer.name} is busy with another print.`);
+  return link;
+}
+
+/**
  * Upload a ready plate's file to its printer and start it. The plate is
  * "sending" until the printer reports it running; the tracker takes over
  * from there. It is claimed before the upload, so a double click (or the
@@ -53,16 +71,7 @@ export async function sendPlate(plate: PlateRow, options: SendInput): Promise<"s
   if (plate.demo) throw new HttpError(409, plate.outputPath ? "This is a demo plate: it was sliced for a preview only, so it is not sent to a printer." : "This is a demo plate: it was never really sliced, so there is nothing to send.");
   if (!plate.outputPath) throw new HttpError(409, "It has no sliced file yet.");
   const { printer } = plate;
-  if (printer.maintenance) throw new HttpError(409, `${printer.name} is under maintenance.`);
-  if (printer.archivedAt) throw new HttpError(409, `${printer.name} was removed.`);
-  if (printer.link === "none" || !["bambu", "moonraker", "prusalink"].includes(printer.link)) {
-    throw new HttpError(409, `${printer.name} is not connected. Download the G-code from the plate page and print it from a card.`);
-  }
-  if (printer.link === "bambu" && !linkConfigured(printer)) throw new HttpError(409, `The ${printer.name} is not set up yet. Add its details on the Printers page.`);
-  if (printer.link !== "bambu" && (!printer.host || (printer.link === "prusalink" && !printer.apiKey))) throw new HttpError(409, `The ${printer.name} is not set up yet. Add its details on the Printers page.`);
-  const link = getLink(printer.id);
-  if (!link || link.state.connection !== "online") throw new HttpError(409, `The ${printer.name} is not answering right now.`);
-  if (!IDLE.has(link.state.gcodeState ?? "IDLE")) throw new HttpError(409, `The ${printer.name} is busy with another print.`);
+  const link = printerCanTake(printer);
 
   const view = { ...printer, look: printer.look ?? lookOf(printer.brand, printer.model), link: linkKindOf(printer) };
   const planned = filamentsOf(plate);
@@ -223,10 +232,10 @@ async function resliceForSend(plate: PlateRow, options: SendInput, filaments: Pl
  * Klipper and Prusa printers take plain G-code: pull plate 1's out of the
  * sliced 3MF into a file named for the task, hand it over, and tidy up. The
  * file name is what the printer later reports as its job, which is how the
- * tracker finds the plate again. The Bambu-only choices (AMS tray, levelling
+ * tracker finds the plate again (or the calibration run, which sends its file this way too). The Bambu-only choices (AMS tray, levelling
  * and so on) do not apply here.
  */
-async function sendGcode(link: OtherLink, outputPath: string, taskName: string, picturePath: string | null) {
+export async function sendGcode(link: OtherLink, outputPath: string, taskName: string, picturePath: string | null) {
   const work = appWorkDir();
   // Its own folder, so two sends never share a file name.
   const dir = fs.mkdtempSync(path.join(work, "send-"));

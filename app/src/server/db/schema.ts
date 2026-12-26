@@ -1,6 +1,8 @@
-import { boolean, index, integer, jsonb, pgEnum, pgTable, primaryKey, real, text, timestamp, unique, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, real, text, timestamp, unique, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 // Relative, not "@shared/": drizzle-kit loads this file without the app's aliases.
+import type { CalibrationValue, Range as CalibrationRange } from "../../shared/calibration";
 import type { PartPaint, PartPieces, PlateFilament, SendInput } from "../../shared/api";
 import type { PrinterBed } from "../../shared/geometry/printers";
 import type { RunFilament, RunStatus } from "../../shared/history";
@@ -441,3 +443,41 @@ export const bambuAccounts = pgTable("bambu_accounts", {
   addedBy: uuid("added_by").references(() => users.id, { onDelete: "set null" }),
   addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * One calibration print on a printer: the test, the range it was sliced for and the values it holds, until
+ * an admin picks the winner. A run is bound to the filament profile (and colour) it was made for, so
+ * deleting either deletes its runs: a result must never be saved somewhere else.
+ */
+export const calibrations = pgTable(
+  "calibrations",
+  {
+    id: id(),
+    printerId: uuid("printer_id")
+      .notNull()
+      .references(() => printers.id),
+    profileId: uuid("profile_id")
+      .notNull()
+      .references(() => printerProfiles.id, { onDelete: "cascade" }),
+    colourId: uuid("colour_id").references(() => profileColours.id, { onDelete: "cascade" }),
+    test: text("test").notNull(),
+    range: jsonb("range").$type<CalibrationRange>(),
+    values: jsonb("values").$type<CalibrationValue[]>().notNull().default([]),
+    /** slicing | sending | printing | printed | failed | saved */
+    status: text("status").notNull().default("slicing"),
+    error: text("error"),
+    chosen: doublePrecision("chosen"),
+    /** The sliced file on the data volume ("plates/calib-<uuid>.3mf"), while it is kept. */
+    outputPath: text("output_path"),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [
+    index("calibrations_printer").on(t.printerId, t.createdAt),
+    // One run at a time per printer while it is being made: a second start races this and loses.
+    uniqueIndex("calibrations_one_at_a_time").on(t.printerId).where(sql`${t.status} in ('slicing', 'sending')`),
+  ],
+);

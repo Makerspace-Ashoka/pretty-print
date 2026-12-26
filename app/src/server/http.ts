@@ -16,7 +16,7 @@ import type { Me } from "@shared/api";
 /** An error whose message is fit to show to the person who caused it. */
 export class HttpError extends Error {
   constructor(
-    public status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 422 | 429 | 502,
+    public status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 422 | 429 | 501 | 502,
     message: string,
     public fields?: Record<string, string>,
     public detail?: string,

@@ -24,6 +24,7 @@ import { db } from "@server/db";
 import { plates, printers, type Printer } from "@server/db/schema";
 import { announce } from "@server/events";
 import { clearOptions, optionsCache } from "@server/options-cache";
+import { calibrationRoutes } from "@server/routes/calibration";
 import { profileRoutes } from "@server/routes/profiles";
 import { profilesOf, trayViewsFor } from "@server/profiles";
 import { mergedValues } from "@server/profile-resolve";
@@ -711,6 +712,7 @@ const printerGate: MiddlewareHandler = (c, next) => (makerMay(c.req.method, c.re
 export const printerRoutes = new Hono()
   .use(printerGate)
   .route("/:code/profiles", profileRoutes)
+  .route("/:code/calibrations", calibrationRoutes)
 
   .get("/", async (c) => {
     const admin = (await viewer(c)).role === "admin";

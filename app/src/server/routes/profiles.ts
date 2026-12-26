@@ -113,7 +113,8 @@ async function colourRowOf(printer: Printer, id: string) {
   return { row, profile };
 }
 
-const done = async () => {
+/** After any change to a profile or colour: drop the cached options, follow the filament choices, tell the pages. */
+export const done = async () => {
   clearOptions();
   // What new prints can be made in follows the filament profiles and their colours.
   await resyncFilamentChoices();

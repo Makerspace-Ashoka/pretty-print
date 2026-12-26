@@ -3,6 +3,7 @@ import { serve } from "@hono/node-server";
 import { app, oidc } from "@server/app";
 import { onPrinterState, syncPrinterLinks } from "@server/bambu/monitor";
 import { startTracker } from "@server/bambu/tracker";
+import { startCalibrationTracker } from "@server/calibration";
 import { startFilamentSense } from "@server/filament-sense";
 import { startNozzleSense } from "@server/nozzle-sense";
 import { startRecorder } from "@server/history/recorder";
@@ -51,6 +52,7 @@ if (process.env.SEED_DEMO === "1") {
 // The materials and colours on offer, from the printers' filament profiles.
 await syncFilamentChoices().catch((error) => console.error("[filaments] could not build the list:", error));
 startTracker();
+await startCalibrationTracker();
 await startFilamentSense();
 await startNozzleSense();
 await startRecorder();

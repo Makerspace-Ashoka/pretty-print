@@ -48,6 +48,7 @@ export class PretendLink extends PrinterLink {
   private job: { name: string; started: number; pausedFor: number; pausedAt: number | null } | null = null;
   private gcode = "IDLE";
   private active = 0;
+  private caliTray = 254;
 
   constructor(private readonly shape: PretendShape) {
     super({ host: "pretend", serial: "PRETEND", accessCode: "" });
@@ -86,11 +87,14 @@ export class PretendLink extends PrinterLink {
       this.pushAll();
       return Promise.resolve();
     }
+    if (command === "extrusion_cali") this.caliTray = Number((print.filaments as Array<{ tray_id?: unknown }> | undefined)?.[0]?.tray_id ?? 254);
     if (command) this.obey(command, print);
     const sequenceId = print.sequence_id;
     // The reply comes a moment later, the way a printer's does.
     setTimeout(() => {
-      if (typeof sequenceId === "string") this.feed({ sequence_id: sequenceId, command, result: "success" }, true);
+      // The printer's own pressure advance test answers with a K for the tray it was started on.
+      const filaments = command === "extrusion_cali_get_result" ? [{ tray_id: this.caliTray, k_value: "0.040000", n_coef: "1.400000" }] : undefined;
+      if (typeof sequenceId === "string") this.feed({ sequence_id: sequenceId, command, result: "success", ...(filaments ? { filaments } : {}) }, true);
       this.feed(this.fullReport());
     }, 150);
     return Promise.resolve();
@@ -110,6 +114,12 @@ export class PretendLink extends PrinterLink {
         console.log(`[pretend] started ${name} (nothing was uploaded: this printer is made up)`);
         break;
       }
+      case "extrusion_cali":
+        // The printer's own test runs a job of its own that no subtask name of ours matches.
+        this.job = { name: "extrusion_cali", started: Date.now(), pausedFor: 0, pausedAt: null };
+        this.gcode = "PREPARE";
+        this.targets = { nozzles: this.targets.nozzles.map((_, i) => (i === this.active ? 220 : 0)), bed: 60 };
+        break;
       case "pause":
         if (this.job && this.gcode === "RUNNING") {
           this.gcode = "PAUSE";
