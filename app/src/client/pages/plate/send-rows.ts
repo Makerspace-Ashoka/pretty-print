@@ -183,6 +183,8 @@ export type FilamentLine = {
   problem: string | null;
   /** A heads-up that does not stop it (another colour loaded there now). */
   warning: string | null;
+  /** What is loaded there is not what the box asks for (another kind, or another colour): no spool is picked for it; the person picks one. */
+  mismatch: boolean;
 };
 
 const CHANGE = "Change it on the plate.";
@@ -202,7 +204,7 @@ export function filamentLines(printer: Pick<PrinterView, "look" | "link">, live:
   const toolchanger = printer.link !== "bambu" && heads.length > 0;
   return filaments.map((filament, i): FilamentLine => {
     const slot = i + 1;
-    const line: FilamentLine = { slot, filament, tray: null, feeds: filament.extruder, place: "", nearest: false, problem: null, warning: null };
+    const line: FilamentLine = { slot, filament, tray: null, feeds: filament.extruder, place: "", nearest: false, problem: null, warning: null, mismatch: false };
     const fam = familyWords(filament.material);
     const far = (hex: string | null | undefined) => Boolean(hex && colourDistance(hex, filament.colourHex) > FAR);
     if (toolchanger) {
@@ -211,20 +213,23 @@ export function filamentLines(printer: Pick<PrinterView, "look" | "link">, live:
       const place = `T${index + 1}`;
       const held = head?.filament?.type ?? null;
       const problem = !head ? `The printer has no ${place}.` : head.loaded === false || !held ? `${place} has no filament loaded now. ${CHANGE}` : !sameFamily(held, filament.material) ? `${place} holds ${familyWords(held)} now; this is ${fam}. ${CHANGE}` : null;
-      return { ...line, feeds: index, place, problem, warning: !problem && far(head?.filament?.colour) ? `${place} holds another colour now than the plate shows.` : null };
+      const otherColour = !problem && far(head?.filament?.colour);
+      return { ...line, feeds: index, place, problem, warning: otherColour ? `${place} holds another colour now than the plate shows.` : null, mismatch: Boolean(head?.filament?.type) && (Boolean(problem) || otherColour) };
     }
     if (printer.link !== "bambu" || !live) return { ...line, tray: filament.tray };
     if (filament.tray == null) {
       const best = bestTray(trays.filter((t) => t.type), filament.material, filament.colourHex);
       if (!best) return { ...line, problem: trays.some((t) => t.type) ? `No ${fam} is loaded. Load some, then try again.` : null };
-      return { ...line, tray: best.index, feeds: best.extruder ?? filament.extruder, place: placeOf(best, trays), nearest: true, warning: far(best.colour) ? `The nearest ${fam} loaded is another colour than the plate shows.` : null };
+      const otherColour = far(best.colour);
+      return { ...line, tray: best.index, feeds: best.extruder ?? filament.extruder, place: placeOf(best, trays), nearest: true, warning: otherColour ? `The nearest ${fam} loaded is another colour than the plate shows.` : null, mismatch: otherColour };
     }
     const tray = trays.find((t) => t.index === filament.tray);
     const place = tray ? placeOf(tray, trays) : "Its AMS slot";
     const base = { ...line, tray: filament.tray, feeds: tray?.extruder ?? filament.extruder, place };
     if (!tray || !tray.type) return { ...base, problem: `${place} is empty now. ${CHANGE}` };
-    if (!sameFamily(tray.type, filament.material)) return { ...base, problem: `${place} holds ${familyWords(tray.type)} now; this is ${fam}. ${CHANGE}` };
-    return { ...base, warning: far(tray.colour) ? `${place} holds another colour now than the plate shows.` : null };
+    if (!sameFamily(tray.type, filament.material)) return { ...base, problem: `${place} holds ${familyWords(tray.type)} now; this is ${fam}. ${CHANGE}`, mismatch: true };
+    const otherColour = far(tray.colour);
+    return { ...base, warning: otherColour ? `${place} holds another colour now than the plate shows.` : null, mismatch: otherColour };
   });
 }
 
@@ -321,8 +326,9 @@ export function sourcesFor(printer: Pick<PrinterView, "look" | "link">, live: Pr
   );
 }
 
-/** The source a line prints from by default: its tray, else the toolhead it feeds. */
-export function defaultSource(line: Pick<FilamentLine, "tray" | "feeds">, sources: readonly SendSource[]): SendSource | undefined {
+/** The source a line prints from by default: its tray, else the toolhead it feeds. None when what is loaded there does not match it. */
+export function defaultSource(line: Pick<FilamentLine, "tray" | "feeds"> & { mismatch?: boolean }, sources: readonly SendSource[]): SendSource | undefined {
+  if (line.mismatch) return undefined;
   if (line.tray != null) return sources.find((s) => s.tray === line.tray);
   return line.feeds != null ? sources.find((s) => s.tray == null && s.toolhead === line.feeds) : undefined;
 }

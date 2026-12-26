@@ -147,14 +147,16 @@ describe("the plate's filaments in the send dialog", () => {
     ]);
   });
 
-  it("warns, without stopping it, when the tray holds another colour now", () => {
+  it("leaves a box blank, to be picked, when its tray holds another colour now", () => {
     const [line] = filamentLines(h2, h2State, [fil({ tray: 4, extruder: 1 })]);
-    expect(line).toMatchObject({ problem: null, feeds: 1, warning: "AMS 2 · slot 1 holds another colour now than the plate shows." });
+    expect(line).toMatchObject({ problem: null, feeds: 1, mismatch: true, warning: "AMS 2 · slot 1 holds another colour now than the plate shows." });
+    expect(defaultSource(line!, sourcesFor(h2, h2State))).toBeUndefined();
   });
 
   it("prints a filament tied to no tray (an older plate) from the nearest loaded", () => {
     const [line] = filamentLines(h2, h2State, [fil({ colourHex: "#10F010" })]);
-    expect(line).toMatchObject({ tray: 4, nearest: true, feeds: 1, problem: null });
+    expect(line).toMatchObject({ tray: 4, nearest: true, feeds: 1, problem: null, mismatch: false });
+    expect(defaultSource(line!, sourcesFor(h2, h2State))?.key).toBe("tray-4");
     expect(filamentLines(h2, h2State, [fil({ material: "TPU" })])[0]!.problem).toBe("No TPU is loaded. Load some, then try again.");
     // Offline, nothing can be said.
     expect(filamentLines(h2, null, [fil({ tray: 1 })])[0]).toMatchObject({ tray: 1, problem: null });

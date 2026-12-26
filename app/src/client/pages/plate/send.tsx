@@ -137,7 +137,7 @@ export function SendOptionsDialog({
   const choices = view ? nozzleChoices(view, live) : [];
   const many = choices.length >= 2;
   const filaments = filamentsFor(plate);
-  const lines = printer ? filamentLines(printer, live, filaments) : filaments.map((f, i): FilamentLine => ({ slot: i + 1, filament: f, tray: f.tray, feeds: f.extruder, place: "", nearest: false, problem: null, warning: null }));
+  const lines = printer ? filamentLines(printer, live, filaments) : filaments.map((f, i): FilamentLine => ({ slot: i + 1, filament: f, tray: f.tray, feeds: f.extruder, place: "", nearest: false, problem: null, warning: null, mismatch: false }));
   // An H2C (a Bambu with two nozzles): each filament picks its hotend, as Bambu Studio has it.
   const h2c = Boolean(view && bambu && many);
   const toolchanger = Boolean(view && isToolchanger(view, live));
@@ -166,7 +166,9 @@ export function SendOptionsDialog({
     // Sliced for another nozzle or toolhead than it prints with now: sliced again first.
     const moves = h2c ? movesSide(row.line, hotend) : toolchanger && row.source?.toolhead != null && row.source.toolhead !== row.line.feeds;
     // Nothing to print from, or a spool it can't use. A printer that reports no spools holds nothing up.
-    const stuck = sources.length > 0 ? (!row.source ? (row.line.problem ?? "Pick a spool for it.") : row.blocked) : row.line.problem;
+    // What is loaded where the slicer put it doesn't match: left blank for the person to pick.
+    const unpicked = row.line.mismatch && !row.line.problem ? `${row.line.warning ?? "What is loaded there doesn't match."} Pick a spool for it.` : "Pick a spool for it.";
+    const stuck = sources.length > 0 ? (!row.source ? (row.line.problem ?? unpicked) : row.blocked) : row.line.problem;
     return { ...row, hotend, moves, stuck };
   });
   const reslice = rows.some((r) => r.moves);
@@ -351,6 +353,7 @@ function Boxes({
               n={line.slot}
               colourHex={line.filament.colourHex}
               colours={boxGradient(line.filament, [])}
+              need
               title={`${line.slot}: ${fam} · ${line.filament.colourName}${source ? `, from ${source.place || placeWords(source)}` : ""}`}
               caption={
                 <>

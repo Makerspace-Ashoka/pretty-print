@@ -1,6 +1,8 @@
 import { Popover } from "radix-ui";
 import { createContext, useContext, useState, type ReactNode } from "react";
 
+import { gradientCss } from "@shared/profile-colours";
+
 import { PixelIcon } from "./pixel/icons";
 import { Spool3D } from "./spool";
 
@@ -94,6 +96,8 @@ type SlotProps = {
   colourHex: string | null;
   /** A gradient filament's colours: the spool is wound in them. */
   colours?: readonly string[] | null;
+  /** Show the colour it asks for round the box too: a ring and a light wash of it (send). */
+  need?: boolean;
   /** Nothing in it yet: an empty spool, a grey tab. */
   empty?: boolean;
   /** What it is and where it prints from, for the tooltip and screen readers. */
@@ -123,7 +127,7 @@ type SlotProps = {
 };
 
 /** One filament: its box, and the control under it. */
-export function Slot({ n, colourHex, colours = null, empty = false, title, caption, on = false, blocked = null, wrong = false, popover, popoverLabel, onClick, control, linked = null, joinNext = null, remove }: SlotProps) {
+export function Slot({ n, colourHex, colours = null, need = false, empty = false, title, caption, on = false, blocked = null, wrong = false, popover, popoverLabel, onClick, control, linked = null, joinNext = null, remove }: SlotProps) {
   const size = useContext(SizeOf);
   const [open, setOpen] = useState(false);
   const off = Boolean(blocked);
@@ -154,6 +158,12 @@ export function Slot({ n, colourHex, colours = null, empty = false, title, capti
         bar ? "h-10 gap-1.5 pl-5 pr-2.5" : caption ? "h-12 w-full gap-2 pl-5 pr-2" : size === "panel" ? "h-9 w-full justify-center" : "h-12 w-full justify-center"
       }`}
     >
+      {need && !empty && colourHex && (
+        <>
+          <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] opacity-25" style={{ background: gradientCss(colours && colours.length > 1 ? colours : [colourHex]) }} />
+          <span aria-hidden className="pointer-events-none absolute inset-[3px] rounded-[inherit] border-[2.5px] shadow-[0_0_0_1px_rgb(23_20_46/0.22)]" style={{ borderColor: colourHex }} />
+        </>
+      )}
       <Tab n={n} colourHex={colourHex} empty={empty} />
       <Spool3D colour={empty ? null : colourHex} colours={empty ? null : colours} empty={empty} size={bar ? 30 : size === "panel" ? 26 : 34} className={off ? "opacity-45 grayscale" : ""} />
       {caption && <span className={`flex min-w-0 flex-col text-left leading-tight ${off ? "text-faint" : ""}`}>{caption}</span>}
