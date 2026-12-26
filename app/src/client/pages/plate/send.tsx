@@ -361,6 +361,8 @@ function Boxes({
                 <>
                   <span className="truncate text-[0.84rem] font-semibold">{fam}</span>
                   <span className="truncate text-[0.72rem] text-quiet">{line.filament.colourName}</span>
+                  {/* An H2C has the nozzle under the box, so where the spool sits is said here. */}
+                  {h2c && source && <span className="tnum truncate text-[0.72rem] font-semibold">{placeWords(source)}</span>}
                 </>
               }
               wrong={Boolean(stuck && source)}
