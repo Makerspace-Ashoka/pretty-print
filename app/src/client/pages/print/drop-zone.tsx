@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState, type Ref } from "react";
 
 import { Button } from "@client/ui/button";
-import { useMenu } from "@client/ui/context-menu";
-import { anchorFor } from "@client/ui/context-menu-logic";
 import { PixelIcon } from "@client/ui/pixel/icons";
 
-import { PlusDoodle } from "./doodles";
+import { OrMark, PlusDoodle } from "./doodles";
 
 /** True while files are dragged anywhere over the window. Drops land wherever they are let go. */
 export function useWindowDrop(onFiles: (files: File[]) => void) {
@@ -92,7 +90,7 @@ export function DropZone({ over, disabled, error, onBrowse, onPast }: { over: bo
         </Button>
         {onPast && (
           <>
-            <span className="text-[0.9rem] text-quiet">or</span>
+            <OrMark lines />
             <Button icon="clock" onClick={onPast} disabled={disabled}>
               Use an earlier file
             </Button>
@@ -108,36 +106,26 @@ export function DropZone({ over, disabled, error, onBrowse, onPast }: { over: bo
   );
 }
 
-/**
- * The last tile in the strip: more files, same as dropping them. Where files
- * sent before can be used again (`onPast`), it asks which: upload or earlier.
- */
-export function AddTile({ over, disabled, size, onBrowse, onPast }: { over: boolean; disabled?: boolean; size: number; onBrowse: () => void; onPast?: () => void }) {
-  const menu = useMenu();
+const tile = (over: boolean) =>
+  `flex flex-none flex-col items-center justify-center gap-0.5 rounded-[12px_8px_14px_9px/9px_13px_8px_12px] border-2 border-dashed text-[0.74rem] font-semibold leading-tight transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+    over ? "border-text bg-done-wash text-text" : "border-[color-mix(in_srgb,var(--color-faint)_70%,var(--color-rule))] bg-link-wash/50 text-quiet hover:border-link hover:bg-link-wash hover:text-text"
+  }`;
+
+/** The tile after the strip's pictures: a big plus, for more files, same as dropping them. */
+export function AddTile({ over, disabled, size, onBrowse }: { over: boolean; disabled?: boolean; size: number; onBrowse: () => void }) {
   return (
-    <button
-      type="button"
-      disabled={disabled}
-      aria-haspopup={onPast ? "menu" : undefined}
-      onClick={(e) =>
-        onPast
-          ? menu.open(
-              anchorFor(e.currentTarget.getBoundingClientRect()),
-              [
-                { label: "Upload files", icon: "upload", onSelect: onBrowse },
-                { label: "Use an earlier file", icon: "clock", onSelect: onPast },
-              ],
-              { label: "Add more", from: e.currentTarget },
-            )
-          : onBrowse()
-      }
-      style={{ width: size, height: size }}
-      className={`flex flex-none flex-col items-center justify-center gap-0.5 rounded-[12px_8px_14px_9px/9px_13px_8px_12px] border-2 border-dashed text-[0.74rem] font-semibold leading-tight transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-        over ? "border-text bg-done-wash text-text" : "border-[color-mix(in_srgb,var(--color-faint)_70%,var(--color-rule))] bg-link-wash/50 text-quiet hover:border-link hover:bg-link-wash hover:text-text"
-      }`}
-    >
-      <PlusDoodle size={20} />
-      Add more
+    <button type="button" disabled={disabled} onClick={onBrowse} aria-label="Upload more files" title="Upload more files" style={{ width: size, height: size }} className={tile(over)}>
+      <PlusDoodle size={Math.round(size * 0.5)} />
+    </button>
+  );
+}
+
+/** Beside the plus, after an "or": files sent before, used again (the Slicer). */
+export function PastTile({ disabled, size, onPast }: { disabled?: boolean; size: number; onPast: () => void }) {
+  return (
+    <button type="button" disabled={disabled} onClick={onPast} title="Use an earlier file" style={{ width: size, height: size }} className={`${tile(false)} px-1 text-center`}>
+      <PixelIcon name="clock" size={18} />
+      Earlier file
     </button>
   );
 }
