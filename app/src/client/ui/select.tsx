@@ -19,14 +19,14 @@ export type Option<T extends string = string> = {
 };
 
 /** The menu that drops down, shared by every select. */
-function Menu({ children }: { children: ReactNode }) {
+function Menu({ children, minWidth = "min-w-[var(--radix-select-trigger-width)]" }: { children: ReactNode; minWidth?: string }) {
   return (
     <Base.Portal>
       <Base.Content
         position="popper"
         sideOffset={6}
         collisionPadding={12}
-        className="px px-card z-[55] min-w-[var(--radix-select-trigger-width)] max-w-[min(92vw,24rem)] p-1.5 [--px-c:var(--color-ink)] [--px-d:4px] [--px-dc:var(--color-ink)] motion-safe:animate-[px-rise_140ms_ease-out]"
+        className={`px px-card z-[55] ${minWidth} max-w-[min(92vw,24rem)] p-1.5 [--px-c:var(--color-ink)] [--px-d:4px] [--px-dc:var(--color-ink)] motion-safe:animate-[px-rise_140ms_ease-out]`}
       >
         <Base.Viewport className="max-h-[min(22rem,var(--radix-select-content-available-height))]">{children}</Base.Viewport>
       </Base.Content>
@@ -68,6 +68,7 @@ export function Select<T extends string>({
   hint,
   size = "m",
   title,
+  look = "box",
   className = "",
 }: {
   label: string;
@@ -85,6 +86,8 @@ export function Select<T extends string>({
   size?: "xs" | "s" | "m";
   /** The closed box's tooltip: the whole of a value it cuts short. */
   title?: string;
+  /** add: no box, only a small dashed circle with a + (the label is its tooltip); it never shows a value. */
+  look?: "box" | "add";
   className?: string;
 }) {
   const id = useId();
@@ -93,26 +96,38 @@ export function Select<T extends string>({
   return (
     <Field label={label} hideLabel={hideLabel} hint={hint} error={error} htmlFor={id} className={className}>
       <Base.Root value={value ?? ""} onValueChange={(v) => onChange(v as T)} disabled={off}>
-        <Base.Trigger
-          id={id}
-          aria-invalid={Boolean(error) || undefined}
-          title={title}
-          className={`${boxClass(Boolean(error), off)} flex ${size === "xs" ? "h-8 gap-1 px-2 text-[0.78rem]! font-semibold [--px-b:1.5px]" : size === "s" ? "h-9 gap-2 px-3" : "h-10 gap-2 px-3"} items-center text-left ${off ? "" : "cursor-pointer"} data-[state=open]:[--px-d:4px] data-[state=open]:[--px-dc:var(--color-link)]`}
-        >
-          {locked ? (
-            <span className="flex min-w-0 flex-1 items-center gap-2 text-faint">
-              <PixelIcon name="lock" size={12} />
-              <span className="truncate">{locked}</span>
+        {look === "add" ? (
+          <Base.Trigger
+            id={id}
+            title={title ?? label}
+            className={`group grid size-8 flex-none place-items-center rounded-full text-quiet outline-none focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-link ${off ? "cursor-not-allowed opacity-45" : "cursor-pointer hover:text-text"}`}
+          >
+            <span className={`grid size-[20px] place-items-center rounded-full border-[1.5px] border-dashed border-faint transition-colors ${off ? "" : "group-hover:border-ink group-hover:bg-text/[0.06] group-data-[state=open]:border-solid group-data-[state=open]:border-link"}`}>
+              <PixelIcon name="plus" size={10} />
             </span>
-          ) : (
-            <>
-              {chosen?.lead}
-              <span className={`min-w-0 flex-1 truncate ${chosen ? "" : "text-faint"}`}>{chosen?.short ?? chosen?.label ?? placeholder}</span>
-              <PixelIcon name="down" size={size === "xs" ? 10 : 12} className="flex-none text-quiet" />
-            </>
-          )}
-        </Base.Trigger>
-        <Menu>
+          </Base.Trigger>
+        ) : (
+          <Base.Trigger
+            id={id}
+            aria-invalid={Boolean(error) || undefined}
+            title={title}
+            className={`${boxClass(Boolean(error), off)} flex ${size === "xs" ? "h-8 gap-1 px-2 text-[0.78rem]! font-semibold [--px-b:1.5px]" : size === "s" ? "h-9 gap-2 px-3" : "h-10 gap-2 px-3"} items-center text-left ${off ? "" : "cursor-pointer"} data-[state=open]:[--px-d:4px] data-[state=open]:[--px-dc:var(--color-link)]`}
+          >
+            {locked ? (
+              <span className="flex min-w-0 flex-1 items-center gap-2 text-faint">
+                <PixelIcon name="lock" size={12} />
+                <span className="truncate">{locked}</span>
+              </span>
+            ) : (
+              <>
+                {chosen?.lead}
+                <span className={`min-w-0 flex-1 truncate ${chosen ? "" : "text-faint"}`}>{chosen?.short ?? chosen?.label ?? placeholder}</span>
+                <PixelIcon name="down" size={size === "xs" ? 10 : 12} className="flex-none text-quiet" />
+              </>
+            )}
+          </Base.Trigger>
+        )}
+        <Menu minWidth={look === "add" ? "min-w-[12rem]" : undefined}>
           {options.map((o) => (
             <Item key={o.value} {...o} />
           ))}

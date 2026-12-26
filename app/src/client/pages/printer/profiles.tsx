@@ -301,12 +301,10 @@ function ProfileRow({
             );
           })}
           <Select
-            size="s"
+            look="add"
             hideLabel
             label={`Add a colour to ${profile.name}`}
-            className="w-[9.5rem]"
             value={null}
-            placeholder="+ Colour"
             disabled={addColour.isPending}
             onChange={(colourId) => {
               if (colourId === CUSTOM) return setCustom(true);
@@ -326,7 +324,7 @@ function ProfileRow({
   );
 }
 
-/** The "+ Colour" entry that opens the hex form. Never a colour id: those are palette ids or "#RRGGBB". */
+/** The "Custom colour…" entry that opens the hex form. Never a colour id: those are palette ids or "#RRGGBB". */
 const CUSTOM = "custom";
 
 /** The palette as places to start from in the picker. */
