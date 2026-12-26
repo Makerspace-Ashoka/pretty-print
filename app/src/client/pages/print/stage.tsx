@@ -3,7 +3,7 @@ import { Suspense, lazy } from "react";
 import { FilamentChip } from "@client/ui/part-thumb";
 import { PixelIcon } from "@client/ui/pixel/icons";
 import { SpotArt } from "@client/ui/scene/empty-state";
-import { colourOf } from "@shared/filaments";
+import { colourFill, colourOf } from "@shared/filaments";
 import { formatGrams, formatSize } from "@shared/format";
 
 import { TurnDoodle } from "./doodles";
@@ -25,7 +25,7 @@ export function PartStage({ draft, index, count, busy, short = false }: { draft:
         {draft.url ? (
           <Suspense fallback={<Waiting />}>
             {/* A new viewer per part, so each starts turning on its own; a new colour paints the one showing. */}
-            <ModelViewer key={draft.key} url={draft.url} format={draft.format} colour={colour?.hex ?? UNPICKED} label={draft.file.name} className="size-full" />
+            <ModelViewer key={draft.key} url={draft.url} format={draft.format} colour={colourFill(colour) ?? UNPICKED} label={draft.file.name} className="size-full" />
           </Suspense>
         ) : (
           <StepWait draft={draft} />

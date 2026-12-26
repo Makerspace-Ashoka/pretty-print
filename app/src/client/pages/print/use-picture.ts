@@ -7,12 +7,14 @@ import type { ModelFormat } from "@shared/geometry/types";
 export const UNPICKED = "#c9c6da";
 
 /**
- * A small drawing of a file that is still on this computer, in `colour`.
+ * A small drawing of a file that is still on this computer, in `colour` (a hex, or a gradient's stops).
  * Drawn off screen (one shared canvas, so many rows cost one WebGL context)
  * and redrawn when the colour changes. Reports the model's size once read.
  */
-export function useLocalPicture(url: string, format: ModelFormat, colour: string, onSize?: (size: Size3) => void) {
+export function useLocalPicture(url: string, format: ModelFormat, colour: string | readonly string[], onSize?: (size: Size3) => void) {
   const [picture, setPicture] = useState<{ url: string; colour: string } | null>(null);
+  // A gradient is a new array every render: redraw only when its colours change.
+  const key = typeof colour === "string" ? colour : colour.join();
   const [broken, setBroken] = useState<string | null>(null);
 
   useEffect(() => {
@@ -29,7 +31,7 @@ export function useLocalPicture(url: string, format: ModelFormat, colour: string
       const png = await drawModel(model, colour);
       if (!live) return;
       made = URL.createObjectURL(png);
-      setPicture({ url: made, colour });
+      setPicture({ url: made, colour: key });
       setBroken(null);
     })().catch((error: unknown) => {
       if (live) setBroken(error instanceof Error && error.message ? error.message : "We could not read this model.");
@@ -40,13 +42,13 @@ export function useLocalPicture(url: string, format: ModelFormat, colour: string
       if (made) setTimeout(() => URL.revokeObjectURL(made!), 2000);
     };
     // onSize is told once per model; a new function each render must not redraw.
-  }, [url, format, colour]);
+  }, [url, format, key]);
 
   return { picture: picture?.url ?? null, broken };
 }
 
 /** Draw a sent part in its colour and keep the drawing on the server, so My prints shows it at once. */
-export async function keepPicture(partId: string, url: string, format: ModelFormat, colour: string) {
+export async function keepPicture(partId: string, url: string, format: ModelFormat, colour: string | readonly string[]) {
   try {
     const [{ loadModel }, { drawModel }, { savePartPicture }] = await Promise.all([import("@shared/geometry/load"), import("@client/three/picture"), import("@client/lib/api")]);
     await savePartPicture(partId, await drawModel(await loadModel(url, format), colour));

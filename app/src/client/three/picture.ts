@@ -34,6 +34,8 @@ export type Item = {
   model: LoadedModel;
   /** Its colour (its base slot's, on a plate of several colours). */
   colour: string;
+  /** A gradient filament's stops, blended from its bottom to its top (marker drawings only). */
+  stops?: readonly string[] | null;
   /** Column-major 4×4 onto the bed. Left out: as the file has it. */
   matrix?: number[];
   /** Colour painted on it: each slot's colour (slot 1 first) and its part's colour paint. */
@@ -109,13 +111,19 @@ async function paint(items: Item[], bed: PrinterBed | null, width: number, heigh
   const boxes: Array<{ min: Vec3; max: Vec3 }> = [];
   const models = items.map((item) => {
     const { model, colour, matrix } = item;
-    const drawn = look === "printer" ? makePrinterModel(model.geometry, colour) : makeInkModel(model.geometry, colour);
+    const ink = look === "printer" ? null : makeInkModel(model.geometry, colour);
+    const drawn = ink ?? makePrinterModel(model.geometry, colour);
     const patches = patchesOf(item, look);
     for (const p of patches) drawn.object.add(p.mesh);
     const m = matrix ? new Matrix4().fromArray(matrix) : new Matrix4();
     drawn.object.applyMatrix4(m);
     scene.add(drawn.object);
     const box = new Box3().setFromArray([...model.bounds.min, ...model.bounds.max]).applyMatrix4(m);
+    if (ink && item.stops && item.stops.length > 1) {
+      ink.setStops(item.stops);
+      ink.height.from.value = box.min.z;
+      ink.height.to.value = box.max.z;
+    }
     boxes.push({ min: box.min.toArray(), max: box.max.toArray() });
     return { dispose: () => (drawn.dispose(), patches.forEach((p) => p.dispose())) };
   });
@@ -170,7 +178,9 @@ function inTurn<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
-export const drawModel = (model: LoadedModel, colour: string) => inTurn(() => shoot([{ model, colour }], null, 320, 240, MODEL_VIEW));
+/** One model in its colour: a hex, or a gradient's stops. */
+export const drawModel = (model: LoadedModel, colour: string | readonly string[]) =>
+  inTurn(() => shoot([typeof colour === "string" ? { model, colour } : { model, colour: colour[0] ?? "#ffffff", stops: colour }], null, 320, 240, MODEL_VIEW));
 
 export const drawPlate = (bed: PrinterBed, items: Item[]) => inTurn(() => shoot(items, bed, 480, 360, BED_VIEW));
 

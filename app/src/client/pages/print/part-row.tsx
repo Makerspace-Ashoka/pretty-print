@@ -4,7 +4,7 @@ import { PartThumb } from "@client/ui/part-thumb";
 import { PixelIcon } from "@client/ui/pixel/icons";
 import { ColourSelect, Select, Swatch } from "@client/ui/select";
 import { useFilaments } from "@client/lib/api";
-import { choosableColour, choosableFilament, colourOf } from "@shared/filaments";
+import { choosableColour, choosableFilament, colourFill, colourOf } from "@shared/filaments";
 import { formatBytes, formatGrams } from "@shared/format";
 
 import { makingMesh, type Draft, type DraftChange } from "./use-parts";
@@ -132,7 +132,7 @@ function Summary({ draft }: { draft: Draft }) {
   const grams = weight?.material === material ? weight.grams : null;
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      <Swatch hex={colour?.hex} size={11} />
+      <Swatch hex={colourFill(colour)} size={11} />
       <span className="truncate">
         <span className="font-semibold text-text">{material}</span>
         {colour ? ` · ${colourName}` : <span> · no colour yet</span>}

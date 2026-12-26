@@ -15,9 +15,10 @@ const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
 /**
  * One model in its colour, which you can turn round. It turns slowly by
- * itself until someone takes hold of it.
+ * itself until someone takes hold of it. A gradient colour (its stops)
+ * blends from the model's bottom to its top, as the filament prints upward.
  */
-export default function ModelViewer({ url, format, colour, label, onLoaded, className = "" }: { url: string; format: ModelFormat; colour: string; /** What it is, for screen readers. */ label: string; onLoaded?: (model: LoadedModel) => void; className?: string }) {
+export default function ModelViewer({ url, format, colour, label, onLoaded, className = "" }: { url: string; format: ModelFormat; colour: string | readonly string[]; /** What it is, for screen readers. */ label: string; onLoaded?: (model: LoadedModel) => void; className?: string }) {
   const state = useModel(url, format);
   const model = state.status === "ready" ? state.model : null;
 
@@ -46,16 +47,23 @@ export default function ModelViewer({ url, format, colour, label, onLoaded, clas
   );
 }
 
-function Turntable({ model, colour }: { model: LoadedModel; colour: string }) {
+function Turntable({ model, colour }: { model: LoadedModel; colour: string | readonly string[] }) {
   const get = useThree((s) => s.get);
   const invalidate = useThree((s) => s.invalidate);
   const [held, setHeld] = useState(calm);
   const ink = useMemo(() => makeInkModel(model.geometry, "#ffffff"), [model]);
   useEffect(() => () => ink.dispose(), [ink]);
+  const stops = typeof colour === "string" ? null : colour;
   useLayoutEffect(() => {
-    ink.setColour(colour);
+    ink.setColour(stops?.[0] ?? (colour as string));
+    ink.setStops(stops);
     invalidate();
-  }, [ink, colour, invalidate]);
+  }, [ink, stops ? stops.join() : colour, invalidate]);
+  useLayoutEffect(() => {
+    ink.height.from.value = model.bounds.min[2];
+    ink.height.to.value = model.bounds.max[2];
+    invalidate();
+  }, [ink, model, invalidate]);
   const { center } = model.bounds;
   useLayoutEffect(() => {
     // Fit the circle it sweeps as it turns, so it never pokes out of the page.

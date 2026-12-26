@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
 import { weigh } from "@client/lib/api";
-import { colourOf } from "@shared/filaments";
+import { colourFill, colourOf } from "@shared/filaments";
 
 import { UNPICKED, useLocalPicture } from "./use-picture";
 import type { Draft, DraftChange } from "./use-parts";
@@ -14,7 +14,7 @@ import type { Draft, DraftChange } from "./use-parts";
  */
 export function PartWork({ draft, onChange }: { draft: Draft; onChange: (change: DraftChange) => void }) {
   const { upload, material, weight } = draft;
-  const colour = colourOf(material, draft.colourName)?.hex ?? UNPICKED;
+  const colour = colourFill(colourOf(material, draft.colourName)) ?? UNPICKED;
   const { picture, broken } = useLocalPicture(draft.url, draft.format, colour, (size) => onChange({ size }));
 
   useEffect(() => {

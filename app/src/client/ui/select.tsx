@@ -1,7 +1,7 @@
 import { Select as Base } from "radix-ui";
 import { useId, type ReactNode } from "react";
 
-import type { Colour } from "@shared/filaments";
+import { colourFill, type Colour } from "@shared/filaments";
 import { gradientCss } from "@shared/profile-colours";
 
 import { Field, boxClass } from "./fields";
@@ -186,7 +186,7 @@ export function ColourSelect({
       onChange={onChange}
       locked={colours ? null : "Pick a material first"}
       placeholder="Pick a colour"
-      options={(colours ?? []).map((c) => ({ value: c.name, label: c.name, lead: <Swatch hex={c.hex} /> }))}
+      options={(colours ?? []).map((c) => ({ value: c.name, label: c.name, lead: <Swatch hex={colourFill(c)} /> }))}
     />
   );
 }

@@ -9,7 +9,7 @@ import { PixelIcon } from "@client/ui/pixel/icons";
 import { Card } from "@client/ui/surface";
 import { useToast } from "@client/ui/toast";
 import type { JobView, PartView } from "@shared/api";
-import { choosableColour, choosableFilament } from "@shared/filaments";
+import { choosableColour, choosableFilament, savedFill } from "@shared/filaments";
 import { formatGrams, placeInLine } from "@shared/format";
 
 import { StepNumber } from "./doodles";
@@ -142,7 +142,7 @@ export function Composer({ onSent, slicer = false }: { onSent: (job: JobView, pl
       void Promise.all(
         job.parts.map((part, i) => {
           const d = sent[i];
-          return d ? keepPicture(part.id, d.url, d.format, part.colourHex).finally(() => forget(d)) : null;
+          return d ? keepPicture(part.id, d.url, d.format, savedFill(part.material, part.colourName, part.colourHex) ?? part.colourHex).finally(() => forget(d)) : null;
         }),
       ).then(() => client.invalidateQueries({ queryKey: ["jobs"] }));
     } catch (error) {

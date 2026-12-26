@@ -104,3 +104,15 @@ export function colourOf(filamentId: string | null | undefined, name: string | n
   const match = (f: Filament | null | undefined) => f?.colours.find((c) => c.name === name || c.id === name) ?? null;
   return match(choosableFilament(filamentId)) ?? match(STOCK_FILAMENTS.find((f) => filamentId && f.id === alias(filamentId)));
 }
+
+/** How a colour is drawn: a gradient's stops (left to right on a swatch, bottom to top on a part), else its one hex. */
+export const colourFill = (c: Pick<Colour, "hex" | "stops"> | null | undefined): string | string[] | null => (!c ? null : c.stops && c.stops.length > 1 ? c.stops : c.hex);
+
+/**
+ * How a saved part's colour is drawn. Parts keep only a hex, so a gradient comes from the colour on offer
+ * of that name, while it is still the one the part was saved with (same hex). Else the saved hex alone.
+ */
+export function savedFill(filamentId: string | null | undefined, colourName: string | null | undefined, colourHex: string | null | undefined): string | string[] | null {
+  const live = colourOf(filamentId, colourName);
+  return live && colourHex && live.hex.toLowerCase() === colourHex.toLowerCase() ? colourFill(live) : (colourHex ?? null);
+}

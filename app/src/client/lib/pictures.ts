@@ -1,3 +1,4 @@
+import { savedFill } from "@shared/filaments";
 import type { ModelFormat } from "@shared/geometry/types";
 
 /*
@@ -6,7 +7,8 @@ import type { ModelFormat } from "@shared/geometry/types";
  * they share an offscreen canvas.
  */
 
-type Drawable = { id: string; modelUrl: string; modelFormat: ModelFormat; colourHex: string };
+/** With its material and colour name, a gradient colour is drawn as its gradient. */
+type Drawable = { id: string; modelUrl: string; modelFormat: ModelFormat; colourHex: string; material?: string | null; colourName?: string | null };
 
 const asked = new Set<string>();
 let line: Promise<unknown> = Promise.resolve();
@@ -19,7 +21,7 @@ export function drawMissingPart(part: Drawable, onDone?: () => void) {
     .then(async () => {
       const [{ loadModel }, { drawModel }] = await Promise.all([import("@shared/geometry/load"), import("@client/three/picture")]);
       const model = await loadModel(part.modelUrl, part.modelFormat);
-      const png = await drawModel(model, part.colourHex);
+      const png = await drawModel(model, savedFill(part.material, part.colourName, part.colourHex) ?? part.colourHex);
       const res = await fetch(`/api/parts/${part.id}/picture`, { method: "PUT", body: png });
       if (!res.ok) throw new Error(`saving the picture answered ${res.status}`);
       onDone?.();

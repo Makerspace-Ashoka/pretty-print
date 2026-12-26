@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 
+import { useFilaments } from "@client/lib/api";
+import { savedFill } from "@shared/filaments";
+
 import { Swatch } from "./select";
 
 /*
@@ -74,9 +77,11 @@ export function ThumbStack({ parts, size = 40, draw }: { parts: Thumbable[]; siz
 
 /** Material and colour, as people say it: ■ PLA · Black. */
 export function FilamentChip({ material, colourName, colourHex, className = "" }: { material: string | null; colourName: string | null; colourHex: string | null; className?: string }) {
+  // A gradient colour shows its stops, once the colours on offer are in.
+  useFilaments();
   return (
     <span className={`inline-flex min-w-0 items-center gap-1.5 text-[0.88rem] ${className}`}>
-      <Swatch hex={colourHex} size={12} />
+      <Swatch hex={savedFill(material, colourName, colourHex)} size={12} />
       <span className="truncate">
         <span className="font-semibold">{material ?? "Any"}</span>
         {colourName && <span className="text-quiet"> · {colourName}</span>}
@@ -107,12 +112,17 @@ export function FilamentChips({ filaments, className = "" }: { filaments: readon
     const f = filaments[0];
     return <FilamentChip material={f?.material ?? null} colourName={f?.colourName ?? null} colourHex={f?.colourHex ?? null} className={className} />;
   }
+  return <SeveralChips filaments={filaments} className={className} />;
+}
+
+function SeveralChips({ filaments, className }: { filaments: readonly FilamentLike[]; className: string }) {
+  useFilaments();
   const words = filamentsWords(filaments);
   return (
     <span title={words} aria-label={words} className={`inline-flex min-w-0 items-center gap-1.5 text-[0.88rem] ${className}`}>
       <span aria-hidden className="flex flex-none items-center">
         {filaments.map((f, i) => (
-          <Swatch key={i} hex={f.colourHex} size={12} className={i ? "-ml-1" : ""} />
+          <Swatch key={i} hex={savedFill(f.material, f.colourName, f.colourHex)} size={12} className={i ? "-ml-1" : ""} />
         ))}
       </span>
       <span aria-hidden className="truncate">
