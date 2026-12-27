@@ -1,7 +1,7 @@
 import type { PlateDetail, PrintOptions, PrinterView } from "@shared/api";
 import { autoArrange } from "@shared/geometry/arrange";
 import { sameSize } from "@shared/nozzle-sizes";
-import { bestNozzle, hasNozzleChoice, loadedSizes, nozzleChoices, sizeDiffers } from "@shared/nozzles";
+import { bestNozzle, fitsSize, hasNozzleChoice, loadedSizes, nozzleChoices } from "@shared/nozzles";
 import { BED_TYPES, BRIM_MODES, DEFAULT_SETTINGS, INFILL_PATTERNS, PrintSettingsSchema, SUPPORT_MODES, type PrintSettings } from "@shared/print-settings";
 import { NO_COLOUR_SETTINGS, followedSpool, hexOfColourId, profileColourFor } from "@shared/profile-colours";
 
@@ -457,7 +457,8 @@ export function settleNozzle(choices: Choices, view: PrinterView | undefined, ma
   if (printer?.reportsNozzle && next.nozzle !== null && loadedSizes(heads).length > 0 && !sizes.some((z) => sameSize(z, next.nozzle!))) next = { ...next, nozzle: null };
   const reaches = (h: (typeof heads)[number]) => reach == null || reach.includes(h.index);
   let size = next.nozzle ?? view.nozzle;
-  const fits = (h: (typeof heads)[number]) => !sizeDiffers(h.diameter, size) && reaches(h);
+  // A nozzle fits with that size on, or one it swaps on from the rack (an H2C's right nozzle).
+  const fits = (h: (typeof heads)[number]) => fitsSize(h, size) && reaches(h);
   if (!heads.some(fits)) {
     // Out of reach for every nozzle of this size: take the size of one that reaches, when it can be sliced for.
     const other = heads.find((h) => reaches(h) && h.diameter != null && sizes.some((z) => sameSize(z, h.diameter!)));

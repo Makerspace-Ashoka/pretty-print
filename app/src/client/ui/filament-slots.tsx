@@ -157,13 +157,13 @@ export function Slot({ n, colourHex, colours = null, need = false, spool, empty 
       aria-disabled={off || undefined}
       onClick={opens ? undefined : () => !off && onClick?.()}
       className={`px group/slot relative flex min-w-0 items-center outline-none [--px-b:1.5px] [--px-r:8px] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-link ${look} ${press} ${
-        bar ? "h-10 gap-1.5 pl-5 pr-2.5" : caption ? "h-12 w-full gap-2 pl-5 pr-2" : size === "panel" ? "h-9 w-full justify-center" : "h-12 w-full justify-center"
+        bar ? "h-10 gap-1.5 pl-5 pr-2.5" : caption ? `h-12 w-full gap-2 ${need ? "pl-6 pr-5" : opens ? "pl-5 pr-4" : "pl-5 pr-2"}` : size === "panel" ? "h-9 w-full justify-center" : "h-12 w-full justify-center"
       }`}
     >
       {need && !empty && colourHex && (
         <>
           <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] opacity-25" style={{ background: gradientCss(colours && colours.length > 1 ? colours : [colourHex]) }} />
-          <span aria-hidden className="pointer-events-none absolute inset-[3px] rounded-[inherit] border-[2.5px] shadow-[0_0_0_1px_rgb(23_20_46/0.22)]" style={{ borderColor: colourHex }} />
+          <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] border-[3px] shadow-[inset_0_0_0_1px_rgb(23_20_46/0.22)]" style={{ borderColor: colourHex }} />
         </>
       )}
       <Tab n={n} colourHex={colourHex} empty={empty} />
@@ -175,7 +175,7 @@ export function Slot({ n, colourHex, colours = null, need = false, spool, empty 
         className={`relative z-[1] ${off ? "opacity-45 grayscale" : ""}`}
       />
       {caption && <span className={`relative z-[1] flex min-w-0 flex-col text-left leading-tight ${off ? "text-faint" : ""}`}>{caption}</span>}
-      {opens && <PixelIcon name="down" size={9} className="absolute bottom-1 right-1 text-quiet transition-transform group-data-[state=open]/slot:rotate-180" />}
+      {opens && <PixelIcon name="down" size={9} className={`absolute z-[1] text-quiet ${need ? "bottom-[6px] right-[6px]" : "bottom-1 right-1"} transition-transform group-data-[state=open]/slot:rotate-180`} />}
       {linked && <Chain words={linked} corner />}
     </button>
   );

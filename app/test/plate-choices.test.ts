@@ -11,6 +11,7 @@ import {
   remember,
   settle,
   settleNozzle,
+  nozzleSizesOf,
   startChoices,
   withProfile,
   type Choices,
@@ -231,6 +232,29 @@ describe("the nozzle or toolhead", () => {
   it("picks the toolhead holding the plate's filament, nearest colour first", () => {
     expect(settleNozzle(onU1, view(heads), "PLA", "#0010ee", true).extruder).toBe(2);
     expect(settleNozzle(onU1, view(heads), "PLA", "#ee1000", true).extruder).toBe(1);
+  });
+  it("keeps a size picked from an H2C's rack, on the right nozzle that swaps it on", () => {
+    const h2cPrinter = printer({ code: "M-H2C", name: "H2C", nozzle: "0.4", reportsNozzle: true, nozzleSizes: ["0.2", "0.4", "0.6", "0.8"].map((nozzle) => ({ nozzle, badProcesses: [], badFilaments: [] })) });
+    const rack = state({
+      nozzles: [
+        { id: 0, temp: 20, target: 0, diameter: 0.4 },
+        { id: 1, temp: 20, target: 0, diameter: 0.4 },
+      ],
+      hotends: [
+        { id: 0, diameter: 0.4, type: "HS", mounted: 0 },
+        { id: 1, diameter: 0.4, type: "HS", mounted: 1 },
+        { id: 16, diameter: 0.6, type: "HS", mounted: null },
+        { id: 17, diameter: 0.2, type: "HS", mounted: null },
+      ],
+    } as Partial<PrinterState>);
+    const h2cView = view(rack, { code: "M-H2C", link: "bambu", look: { base: "bambu-h2", extruders: 2, ams: true, spools: 1 } } as unknown as Partial<PrinterView>);
+    expect(nozzleSizesOf(h2cPrinter, h2cView)).toEqual(["0.2", "0.4", "0.6"]);
+    for (const size of ["0.2", "0.6"]) {
+      const picked: Choices = { ...startChoices([h2cPrinter], "PLA", []), printerCode: "M-H2C", nozzle: size, extruder: 1 };
+      const settled = settleNozzle(picked, h2cView, "PLA", "#ffffff", true, null, h2cPrinter);
+      expect(settled.nozzle).toBe(size);
+      expect(settled.extruder).toBe(0);
+    }
   });
   it("skips a toolhead with the wrong nozzle size", () => {
     const big = state({ toolheads: [head(0, "PLA", "#ff0000", 0.6), head(1, "PLA", "#00ff00")] });
