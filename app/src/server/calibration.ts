@@ -293,7 +293,7 @@ async function makeAndSend(ctx: Context) {
     if (values.length === 0 && spec.kind === "calibration") throw new SlicerError("The slicer did not say which values it printed.");
     const [moved] = await db
       .update(calibrations)
-      .set({ values, outputPath: output, status: "sending" })
+      .set({ values, outputPath: output, status: "sending", grams: Number.isFinite(result.grams) && result.grams > 0 ? result.grams : null })
       .where(and(eq(calibrations.id, run.id), eq(calibrations.status, "slicing")))
       .returning({ id: calibrations.id });
     if (!moved) {

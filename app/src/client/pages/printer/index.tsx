@@ -33,6 +33,7 @@ import { Toolheads } from "../printers/toolheads";
 import { Trays } from "../printers/trays";
 import { jobShownOf, onlineOf } from "../printers/words";
 
+import { ConfigBackups } from "./config-backups";
 import { NozzleSection } from "./nozzles";
 import { ProfileSections } from "./profiles";
 
@@ -143,6 +144,8 @@ function Printer({ printer }: { printer: PrinterView }) {
           <MaintenanceSection printer={printer} />
 
           <Lan printer={printer} onChange={() => setSettingUp(true)} />
+
+          {printer.link === "moonraker" && printer.configured && <ConfigBackups printer={printer} />}
 
           {!wide && <SettingsFold printer={printer} />}
         </div>

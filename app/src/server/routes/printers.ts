@@ -25,6 +25,8 @@ import { plates, printers, type Printer } from "@server/db/schema";
 import { announce } from "@server/events";
 import { clearOptions, optionsCache } from "@server/options-cache";
 import { calibrationRoutes } from "@server/routes/calibration";
+import { backupRoutes } from "@server/routes/printer-backups";
+import { removeAllFor as removeBackupsOf } from "@server/printer-backups";
 import { profileRoutes } from "@server/routes/profiles";
 import { profilesOf, trayViewsFor } from "@server/profiles";
 import { mergedValues } from "@server/profile-resolve";
@@ -713,6 +715,7 @@ export const printerRoutes = new Hono()
   .use(printerGate)
   .route("/:code/profiles", profileRoutes)
   .route("/:code/calibrations", calibrationRoutes)
+  .route("/:code/backups", backupRoutes)
 
   .get("/", async (c) => {
     const admin = (await viewer(c)).role === "admin";
@@ -891,7 +894,10 @@ export const printerRoutes = new Hono()
         .update(printers)
         .set({ archivedAt: new Date() })
         .where(eq(printers.id, printer.id));
-    else await db.delete(printers).where(eq(printers.id, printer.id));
+    else {
+      await removeBackupsOf(printer.id);
+      await db.delete(printers).where(eq(printers.id, printer.id));
+    }
     clearOptions();
     // Its filament profiles no longer count towards what new prints can be made in.
     await resyncFilamentChoices();

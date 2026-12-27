@@ -55,6 +55,7 @@ import type {
   Weighed,
 } from "@shared/api";
 import type { PrinterAction, PrinterControlInput, ToolheadInput } from "@shared/printer-controls";
+import type { BackupView, RestorePreview, RestoreResult } from "@shared/printer-backups";
 import { FILAMENTS, filamentsVersion, setFilaments, watchFilaments, type Filament } from "@shared/filaments";
 import type { PlateStatus, SettablePlateStatus } from "@shared/status";
 import type { TempSample } from "@shared/printer-temps";
@@ -148,6 +149,7 @@ export const keys = {
   plates: (filter: PlateFilter = {}) => ["plates", "list", filter] as const,
   plate: (code: string) => ["plates", "one", code] as const,
   printers: ["printers"] as const,
+  backups: (code: string) => ["printer-backups", code] as const,
   printOptions: ["print-options"] as const,
   catalogue: ["printer-catalogue"] as const,
   roles: ["roles"] as const,
@@ -760,6 +762,59 @@ export function useForgetApiKey() {
   return useMutation({
     mutationFn: (code: string) => request<PrinterView>(`/printers/${encodeURIComponent(code)}/api-key`, { method: "DELETE" }),
     onSettled: () => client.invalidateQueries({ queryKey: keys.printers }),
+  });
+}
+
+/* ---------- Klipper config backups ---------- */
+
+const backupsPath = (code: string) => `/printers/${encodeURIComponent(code)}/backups`;
+
+/** A Moonraker printer's config backups, newest first. */
+export const useBackups = (code: string) => useQuery({ queryKey: keys.backups(code), queryFn: () => request<BackupView[]>(backupsPath(code)) });
+
+export function useTakeBackup() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (code: string) => request<BackupView>(backupsPath(code), { method: "POST" }),
+    onSettled: (_data, _error, code) => client.invalidateQueries({ queryKey: keys.backups(code) }),
+  });
+}
+
+/** Takes the row out of the list at once (it has flown into the bin); puts it back if the server refuses. */
+export function useDeleteBackup() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ code, id }: { code: string; id: string }) => request<{ ok: true }>(`${backupsPath(code)}/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    onMutate: async ({ code, id }) => {
+      await client.cancelQueries({ queryKey: keys.backups(code) });
+      const before = client.getQueryData<BackupView[]>(keys.backups(code));
+      if (before) client.setQueryData<BackupView[]>(keys.backups(code), before.filter((b) => b.id !== id));
+      return { before };
+    },
+    onError: (_error, { code }, context) => {
+      if (context?.before) client.setQueryData(keys.backups(code), context.before);
+    },
+    onSettled: (_data, _error, { code }) => client.invalidateQueries({ queryKey: keys.backups(code) }),
+  });
+}
+
+/** What a restore would change, asked of the printer each time the dialog opens: never kept. */
+export const useRestorePreview = (code: string, id: string, enabled: boolean) =>
+  useQuery({
+    queryKey: [...keys.backups(code), "preview", id],
+    queryFn: () => request<RestorePreview>(`${backupsPath(code)}/${encodeURIComponent(id)}/preview`),
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+
+export function useRestoreBackup() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ code, id }: { code: string; id: string }) => request<RestoreResult>(`${backupsPath(code)}/${encodeURIComponent(id)}/restore`, { method: "POST" }),
+    onSettled: (_data, _error, { code }) => client.invalidateQueries({ queryKey: keys.backups(code) }),
   });
 }
 

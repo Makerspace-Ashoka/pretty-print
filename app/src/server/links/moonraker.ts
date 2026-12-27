@@ -671,6 +671,51 @@ export class MoonrakerLink implements Link {
     }
   }
 
+  /** Every file in the printer's config folder, for the config backups. */
+  async listConfig(): Promise<Array<{ path: string; modified: number; size: number; permissions: string }>> {
+    const res = await this.http("/server/files/list?root=config");
+    const body = (await res.json()) as { result?: unknown };
+    const rows = Array.isArray(body.result) ? body.result : [];
+    return rows
+      .filter((r): r is Json => isObject(r) && typeof r.path === "string")
+      .map((r) => ({ path: r.path as string, modified: num(r.modified) ?? 0, size: num(r.size) ?? 0, permissions: typeof r.permissions === "string" ? r.permissions : "rw" }));
+  }
+
+  /** One file from the config folder ("macros/park.cfg"). */
+  async readConfigFile(path: string): Promise<Uint8Array> {
+    const res = await this.http(`/server/files/config/${path.split("/").map(encodeURIComponent).join("/")}`);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
+  /** Put a file in the config folder, replacing the one there. */
+  async writeConfigFile(path: string, bytes: Uint8Array): Promise<void> {
+    const slash = path.lastIndexOf("/");
+    const dir = slash >= 0 ? path.slice(0, slash) : "";
+    const name = path.slice(slash + 1);
+    const boundary = `----pretty-print-${randomUUID()}`;
+    const field = (key: string, value: string) => `--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`;
+    const head = Buffer.from(
+      `${field("root", "config")}${dir ? field("path", dir) : ""}--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name.replace(/["\r\n]/g, "_")}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
+    );
+    const body = Buffer.concat([head, bytes, Buffer.from(`\r\n--${boundary}--\r\n`)]);
+    await this.http("/server/files/upload", {
+      method: "POST",
+      headers: { "Content-Type": `multipart/form-data; boundary=${boundary}`, "Content-Length": String(body.length) },
+      body,
+      timeoutMs: uploadTimeoutMs(body.length),
+    });
+  }
+
+  /** Klipper's software restart: it reads the config files again. */
+  async restartKlipper(): Promise<void> {
+    await this.http("/printer/restart", { method: "POST" });
+  }
+
+  /** Moonraker's own restart; the link reconnects on its own. */
+  async restartMoonraker(): Promise<void> {
+    await this.http("/server/restart", { method: "POST" });
+  }
+
   async control(action: "pause" | "resume" | "stop") {
     await this.http(`/printer/print/${action === "stop" ? "cancel" : action}`, {
       method: "POST",

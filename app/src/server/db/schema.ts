@@ -479,6 +479,8 @@ export const calibrations = pgTable(
     chosen: doublePrecision("chosen"),
     /** The sliced file on the data volume ("plates/calib-<uuid>.3mf"), while it is kept. */
     outputPath: text("output_path"),
+    /** What the slicer said it weighs, once sliced: the history's estimate for it. */
+    grams: real("grams"),
     createdBy: uuid("created_by")
       .notNull()
       .references(() => users.id),
@@ -490,4 +492,23 @@ export const calibrations = pgTable(
     // One run at a time per printer while it is being made: a second start races this and loses.
     uniqueIndex("calibrations_one_at_a_time").on(t.printerId).where(sql`${t.status} in ('slicing', 'sending')`),
   ],
+);
+
+/** A copy of a Klipper printer's config folder, kept in DATA_DIR/printer-backups/<id>/. Goes with its printer. */
+export const printerBackups = pgTable(
+  "printer_backups",
+  {
+    id: id(),
+    printerId: uuid("printer_id")
+      .notNull()
+      .references(() => printers.id, { onDelete: "cascade" }),
+    /** manual | before-restore */
+    kind: text("kind").notNull().default("manual"),
+    files: jsonb("files").$type<Array<{ path: string; size: number; sha256: string }>>().notNull().default([]),
+    bytes: integer("bytes").notNull().default(0),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: created(),
+    restoredAt: timestamp("restored_at", { withTimezone: true }),
+  },
+  (t) => [index("printer_backups_printer").on(t.printerId, t.createdAt)],
 );

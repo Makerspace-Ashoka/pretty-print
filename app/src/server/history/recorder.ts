@@ -1,12 +1,13 @@
-import { and, desc, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lte, sql, type SQL } from "drizzle-orm";
 
 import { db } from "@server/db";
-import { calibrations, plates, printRuns, printers, type PrintRun } from "@server/db/schema";
+import { calibrations, plates, printRuns, printerProfiles, printers, profileColours, type PrintRun } from "@server/db/schema";
 import { announce } from "@server/events";
 import { getLink, onPrinterState } from "@server/links/monitor";
 import { endedOf } from "@server/printer-jobs";
 import { CALIBRATION_TESTS, taskNameOf, type CalibrationTest } from "@shared/calibration";
 import type { RunAlert, RunFilament } from "@shared/history";
+import { hexOfColourId } from "@shared/profile-colours";
 import { alertsOf, type PrinterState } from "@shared/printer-state";
 
 import { keepPicture, snapBed, withoutPlate } from "./pictures";
@@ -127,6 +128,7 @@ export async function startRecorder() {
     .catch((error) => console.error("[history] could not fix end times:", error));
 
   await claimCalibrationRuns().catch((error) => console.error("[history] could not find earlier calibration prints:", error));
+  await fillCalibrationFilaments().catch((error) => console.error("[history] could not fill calibration filaments:", error));
 
   // Once the printers have had time to connect.
   setTimeout(() => {
@@ -195,11 +197,14 @@ async function openRun(printerId: string, state: PrinterState, action: Extract<R
   const calibration = plate ? null : await calibrationFor(printerId, subtask);
   const kind = getLink(printerId)?.kind;
   // Bambu: the print's own mapping; a tray seen feeding only once it really prints (while preparing it is the last print's).
-  const mapped = !plate && kind === "bambu" ? mappedFilaments(state) : null;
-  const tray = !plate && kind === "bambu" && !mapped && state.gcodeState === "RUNNING" ? feeding(state) : null;
+  const mapped = !plate && !calibration && kind === "bambu" ? mappedFilaments(state) : null;
+  const tray = !plate && !calibration && kind === "bambu" && !mapped && state.gcodeState === "RUNNING" ? feeding(state) : null;
+  // Sent from here, the plate or calibration says the filament (a PrusaLink printer never does).
   const filaments: RunFilament[] = plate
     ? [{ type: plate.material, colourHex: plate.colourHex.toLowerCase(), grams: plate.grams }]
-    : kind === "bambu"
+    : calibration
+      ? [calibration.filament]
+      : kind === "bambu"
       ? (mapped?.filaments ?? (tray ? [tray.filament] : []))
       : filamentsFromState(kind, state);
   const [row] = await db
@@ -213,12 +218,12 @@ async function openRun(printerId: string, state: PrinterState, action: Extract<R
       file: subtask,
       ...progressSet(action.progress),
       filaments,
-      gramsEstimated: plate?.grams ?? null,
+      gramsEstimated: plate?.grams ?? calibration?.filament.grams ?? null,
       reported: calibration ? { subtask, calibrationId: calibration.id } : { subtask },
     })
     .returning();
   open.set(printerId, { id: row!.id, subtask, ...action.progress });
-  if (!plate && kind === "bambu") fed.set(printerId, { runId: row!.id, keys: new Set(mapped ? mapped.key.split(",") : tray ? [tray.key] : []), filaments, mapped: mapped?.key ?? null });
+  if (!plate && !calibration && kind === "bambu") fed.set(printerId, { runId: row!.id, keys: new Set(mapped ? mapped.key.split(",") : tray ? [tray.key] : []), filaments, mapped: mapped?.key ?? null });
   else fed.delete(printerId);
   lastWrite.set(printerId, Date.now());
   announce("history", "printers");
@@ -233,13 +238,45 @@ const SENT = ["sending", "printing"];
 async function calibrationFor(printerId: string, subtask: string) {
   const tests = CALIBRATION_TESTS.filter((t) => taskNameOf(t) === subtask);
   if (!tests.length) return null;
-  const [row] = await db
-    .select({ id: calibrations.id, createdBy: calibrations.createdBy })
+  const [row] = await calibrationRows(and(eq(calibrations.printerId, printerId), inArray(calibrations.test, tests as CalibrationTest[]), inArray(calibrations.status, SENT))!).limit(1);
+  return row ? withFilament(row) : null;
+}
+
+/** Calibrations with what their filament is: the profile's material, the colour picked, the slicer's weight. Newest first. */
+const calibrationRows = (where: SQL) =>
+  db
+    .select({ id: calibrations.id, createdBy: calibrations.createdBy, grams: calibrations.grams, type: printerProfiles.filamentType, colourId: profileColours.colourId })
     .from(calibrations)
-    .where(and(eq(calibrations.printerId, printerId), inArray(calibrations.test, tests as CalibrationTest[]), inArray(calibrations.status, SENT)))
-    .orderBy(desc(calibrations.createdAt))
-    .limit(1);
-  return row ?? null;
+    .innerJoin(printerProfiles, eq(printerProfiles.id, calibrations.profileId))
+    .leftJoin(profileColours, eq(profileColours.id, calibrations.colourId))
+    .where(where)
+    .orderBy(desc(calibrations.createdAt));
+
+/** A calibration's filament as the history keeps it; no colour picked, none is known. */
+const withFilament = (row: { id: string; createdBy: string; grams: number | null; type: string | null; colourId: string | null }) => ({
+  id: row.id,
+  createdBy: row.createdBy,
+  filament: { type: row.type, colourHex: row.colourId ? (hexOfColourId(row.colourId)?.toLowerCase() ?? null) : null, grams: row.grams } satisfies RunFilament,
+});
+
+/** Calibration runs recorded with no filament (a PrusaLink printer says none): the calibration's own, once. */
+async function fillCalibrationFilaments() {
+  const rows = await db.select().from(printRuns).where(and(sql`${printRuns.reported} ? 'calibrationId'`, sql`${printRuns.filaments} = '[]'::jsonb`));
+  let filled = 0;
+  for (const run of rows) {
+    const [cal] = await calibrationRows(eq(calibrations.id, String(run.reported.calibrationId))).limit(1);
+    if (!cal) continue;
+    const { filament } = withFilament(cal);
+    await db
+      .update(printRuns)
+      .set({ filaments: [filament], gramsEstimated: run.gramsEstimated ?? filament.grams })
+      .where(eq(printRuns.id, run.id));
+    filled++;
+  }
+  if (filled) {
+    announce("history", "printers");
+    console.log(`[history] ${filled} calibration prints now say their filament`);
+  }
 }
 
 /**
@@ -314,12 +351,13 @@ async function applyDetails(run: PrintRun, details: RunDetails, extraReported: R
   if (details.picture && outside) await keepPicture(run.id, details.picture).catch(() => {});
   const set: Partial<typeof printRuns.$inferInsert> = {};
   if (details.file) set.file = details.file;
-  if (outside && details.filaments?.length) {
+  // A calibration run was given its filament from its profile: the file's word does not replace it.
+  if (outside && details.filaments?.length && (run.source === "printer" || run.filaments.length === 0)) {
     set.filaments = details.filaments;
     // The file's word beats the trays seen feeding.
     if (fed.get(run.printerId)?.runId === run.id) fed.delete(run.printerId);
   }
-  if (outside && details.gramsEstimated != null) set.gramsEstimated = details.gramsEstimated;
+  if (outside && details.gramsEstimated != null && (run.source === "printer" || run.gramsEstimated == null)) set.gramsEstimated = details.gramsEstimated;
   const reported = { ...extraReported, details: details.raw };
   await db
     .update(printRuns)
