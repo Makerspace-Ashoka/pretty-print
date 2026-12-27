@@ -127,7 +127,7 @@ export async function printerJobs(printerIds?: string[]): Promise<Map<string, Pr
 }
 
 /**
- * Each printer's last ended print that was started on the printer itself (not sent from here),
+ * Each printer's last ended print that was started on the printer itself, or a calibration print (no plate either),
  * by printer id, from the history. Its page shows it as the last print when it is newer than the last plate.
  */
 export async function lastOutsideRuns(printerIds?: string[]): Promise<Map<string, OutsideRunView>> {
@@ -135,7 +135,7 @@ export async function lastOutsideRuns(printerIds?: string[]): Promise<Map<string
   const rows = await db
     .selectDistinctOn([printRuns.printerId])
     .from(printRuns)
-    .where(and(printerIds ? inArray(printRuns.printerId, printerIds) : undefined, eq(printRuns.source, "printer"), isNotNull(printRuns.endedAt)))
+    .where(and(printerIds ? inArray(printRuns.printerId, printerIds) : undefined, or(eq(printRuns.source, "printer"), sql`${printRuns.reported} ? 'calibrationId'`), isNotNull(printRuns.endedAt)))
     .orderBy(printRuns.printerId, desc(printRuns.startedAt));
   return new Map(
     rows.map((r) => [

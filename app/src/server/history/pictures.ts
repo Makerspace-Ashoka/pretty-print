@@ -95,7 +95,7 @@ const pending = new Map<string, Promise<string | null>>();
  */
 export function pictureOf(run: PrintRun): Promise<string | null> {
   if (typeof run.reported.picture === "string") return Promise.resolve(run.reported.picture);
-  if (run.source !== "printer" || run.reported.pictureMissing) return Promise.resolve(null);
+  if (!withoutPlate(run) || run.reported.pictureMissing) return Promise.resolve(null);
   let job = pending.get(run.id);
   if (!job) {
     job = (async () => {
@@ -112,9 +112,15 @@ export function pictureOf(run: PrintRun): Promise<string | null> {
   return job;
 }
 
+/**
+ * A run no plate describes: started on the printer, or a calibration print sent from here. Its file is the
+ * only word on what it printed, and the printer the only source of its picture.
+ */
+export const withoutPlate = (run: Pick<PrintRun, "source" | "reported">) => run.source === "printer" || typeof run.reported.calibrationId === "string";
+
 /** Does this run have, or can it get, a picture: so the page asks for it at all. */
 export const mayHavePicture = (run: Pick<PrintRun, "source" | "reported">) =>
-  typeof run.reported.picture === "string" || (run.source === "printer" && !run.reported.pictureMissing);
+  typeof run.reported.picture === "string" || (withoutPlate(run) && !run.reported.pictureMissing);
 
 /**
  * A Bambu printer with no card keeps no file to read a thumbnail from: take a photo of the bed

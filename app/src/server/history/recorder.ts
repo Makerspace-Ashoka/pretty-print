@@ -1,14 +1,15 @@
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 
 import { db } from "@server/db";
-import { plates, printRuns, printers, type PrintRun } from "@server/db/schema";
+import { calibrations, plates, printRuns, printers, type PrintRun } from "@server/db/schema";
 import { announce } from "@server/events";
 import { getLink, onPrinterState } from "@server/links/monitor";
 import { endedOf } from "@server/printer-jobs";
+import { CALIBRATION_TESTS, taskNameOf, type CalibrationTest } from "@shared/calibration";
 import type { RunAlert, RunFilament } from "@shared/history";
 import { alertsOf, type PrinterState } from "@shared/printer-state";
 
-import { keepPicture, snapBed } from "./pictures";
+import { keepPicture, snapBed, withoutPlate } from "./pictures";
 import { bambuSliceInfo, withLoadedFilament, gramsFromHistory, parseBgcodeHead, parseGcodeTail, parseMoonrakerMetadata, parsePrusaJob, prusaDownloadPath, type RunDetails } from "./details";
 import { RUNNING_STATES, decide, filamentsFromState, pickPlate, type OpenRun, type RunAction, type RunProgress } from "./runs";
 
@@ -110,7 +111,7 @@ export async function startRecorder() {
     }
     const bambu = new Set((await db.select({ id: printers.id }).from(printers).where(eq(printers.link, "bambu"))).map((p) => p.id));
     for (const row of rows) {
-      if (row.source !== "printer" || !bambu.has(row.printerId) || open.get(row.printerId)?.id !== row.id || row.reported.details) continue;
+      if (!withoutPlate(row) || !bambu.has(row.printerId) || open.get(row.printerId)?.id !== row.id || row.reported.details) continue;
       fed.set(row.printerId, { runId: row.id, keys: new Set(row.filaments.map((f) => `${f.type}|${f.colourHex}`)), filaments: [...row.filaments], mapped: null });
     }
     if (stale.length) await db.update(printRuns).set({ status: "cancelled", endedAt: new Date(), error: null }).where(inArray(printRuns.id, stale));
@@ -124,6 +125,8 @@ export async function startRecorder() {
     .set({ endedAt: sql`${printRuns.startedAt} + make_interval(secs => greatest(coalesce((${printRuns.reported}->>'printSeconds')::float8, 0), 0))` })
     .where(sql`${printRuns.endedAt} < ${printRuns.startedAt}`)
     .catch((error) => console.error("[history] could not fix end times:", error));
+
+  await claimCalibrationRuns().catch((error) => console.error("[history] could not find earlier calibration prints:", error));
 
   // Once the printers have had time to connect.
   setTimeout(() => {
@@ -188,6 +191,8 @@ async function openRun(printerId: string, state: PrinterState, action: Extract<R
   const subtask = action.subtask;
   const candidates = await db.select().from(plates).where(and(eq(plates.printerId, printerId), eq(plates.taskName, subtask)));
   const plate = pickPlate(candidates, subtask);
+  // No plate: a calibration print sent from here is still the portal's, and says who sent it.
+  const calibration = plate ? null : await calibrationFor(printerId, subtask);
   const kind = getLink(printerId)?.kind;
   // Bambu: the print's own mapping; a tray seen feeding only once it really prints (while preparing it is the last print's).
   const mapped = !plate && kind === "bambu" ? mappedFilaments(state) : null;
@@ -202,14 +207,14 @@ async function openRun(printerId: string, state: PrinterState, action: Extract<R
     .values({
       printerId,
       plateId: plate?.id ?? null,
-      source: plate ? "portal" : "printer",
-      sentBy: plate?.sentBy ?? null,
+      source: plate || calibration ? "portal" : "printer",
+      sentBy: plate?.sentBy ?? calibration?.createdBy ?? null,
       name: plate?.name ?? subtask,
       file: subtask,
       ...progressSet(action.progress),
       filaments,
       gramsEstimated: plate?.grams ?? null,
-      reported: { subtask },
+      reported: calibration ? { subtask, calibrationId: calibration.id } : { subtask },
     })
     .returning();
   open.set(printerId, { id: row!.id, subtask, ...action.progress });
@@ -219,6 +224,54 @@ async function openRun(printerId: string, state: PrinterState, action: Extract<R
   announce("history", "printers");
   console.log(`[history] ${row!.source} run started on ${printerId}: ${row!.name}`);
   void enrichOpen(row!).catch(() => {});
+}
+
+/** Calibration statuses a run can be in when its print starts on the printer. */
+const SENT = ["sending", "printing"];
+
+/** The calibration print the printer is starting under this job name: the newest one sent to it. */
+async function calibrationFor(printerId: string, subtask: string) {
+  const tests = CALIBRATION_TESTS.filter((t) => taskNameOf(t) === subtask);
+  if (!tests.length) return null;
+  const [row] = await db
+    .select({ id: calibrations.id, createdBy: calibrations.createdBy })
+    .from(calibrations)
+    .where(and(eq(calibrations.printerId, printerId), inArray(calibrations.test, tests as CalibrationTest[]), inArray(calibrations.status, SENT)))
+    .orderBy(desc(calibrations.createdAt))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * Calibration prints recorded before the history knew them were taken for prints started on the printer.
+ * Each is the portal's: the newest calibration of that test sent to that printer before it started.
+ */
+async function claimCalibrationRuns() {
+  const rows = await db
+    .select()
+    .from(printRuns)
+    .where(and(eq(printRuns.source, "printer"), sql`${printRuns.name} like 'Calibration · %'`, sql`not (${printRuns.reported} ? 'calibrationId')`));
+  let claimed = 0;
+  for (const run of rows) {
+    const tests = CALIBRATION_TESTS.filter((t) => taskNameOf(t) === run.name);
+    if (!tests.length) continue;
+    const [cal] = await db
+      .select({ id: calibrations.id, createdBy: calibrations.createdBy })
+      .from(calibrations)
+      .where(and(eq(calibrations.printerId, run.printerId), inArray(calibrations.test, tests as CalibrationTest[]), lte(calibrations.createdAt, run.startedAt)))
+      .orderBy(desc(calibrations.createdAt))
+      .limit(1);
+    if (!cal) continue;
+    await db
+      .update(printRuns)
+      .set({ source: "portal", sentBy: cal.createdBy, reported: sql`${printRuns.reported} || ${JSON.stringify({ calibrationId: cal.id })}::jsonb` })
+      .where(eq(printRuns.id, run.id));
+    claimed++;
+  }
+  if (claimed) {
+    announce("history", "printers");
+    console.log(`[history] ${claimed} earlier calibration prints now say who sent them`);
+  }
 }
 
 async function updateRun(printerId: string, action: Extract<RunAction, { kind: "update" }>) {
@@ -249,7 +302,7 @@ async function closeRun(printerId: string, action: Extract<RunAction, { kind: "c
   if (row) {
     console.log(`[history] run ${row.name} on ${printerId}: ${action.status}`);
     // A Bambu print with no file to read a picture from: a photo of the bed from its camera, as it ends.
-    if (row.source === "printer" && getLink(printerId)?.kind === "bambu" && typeof row.reported.picture !== "string")
+    if (withoutPlate(row) && getLink(printerId)?.kind === "bambu" && typeof row.reported.picture !== "string")
       void import("@server/routes/printers").then(({ cameraOf }) => snapBed(row.id, printerId, cameraOf)).then(() => announce("history", "printers"));
     void enrichClose(row, printerId).catch(() => {});
   }
@@ -257,8 +310,8 @@ async function closeRun(printerId: string, action: Extract<RunAction, { kind: "c
 
 /** Merge details into a run: what the file tells fills in outside runs; portal runs keep what the plate said. */
 async function applyDetails(run: PrintRun, details: RunDetails, extraReported: Record<string, unknown> = {}) {
-  if (details.picture && run.source === "printer") await keepPicture(run.id, details.picture).catch(() => {});
-  const outside = run.source === "printer";
+  const outside = withoutPlate(run);
+  if (details.picture && outside) await keepPicture(run.id, details.picture).catch(() => {});
   const set: Partial<typeof printRuns.$inferInsert> = {};
   if (details.file) set.file = details.file;
   if (outside && details.filaments?.length) {
@@ -299,7 +352,7 @@ async function enrichOpen(run: PrintRun) {
       if (fromFile) details = { ...fromFile, file: details?.file, raw: { ...details?.raw, download, file: fromFile.raw } };
     }
     if (details) await applyDetails(run, details, thumb ? { prusaThumb: thumb } : {});
-  } else if (link.kind === "bambu" && run.source === "printer") {
+  } else if (link.kind === "bambu" && withoutPlate(run)) {
     const [printer] = await db.select({ host: printers.host, accessCode: printers.accessCode }).from(printers).where(eq(printers.id, run.printerId));
     if (!printer?.host || !printer.accessCode) return;
     const details = await bambuSliceInfo(printer.host, printer.accessCode, String(run.reported.subtask ?? run.name));

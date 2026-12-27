@@ -28,6 +28,7 @@ import type { PrinterEngine } from "@shared/api";
 import {
   TESTS,
   rangeProblem,
+  taskNameOf,
   testsFor,
   type CalibrationInput,
   type CalibrationStatus,
@@ -53,8 +54,7 @@ const RUNNING = new Set(["PREPARE", "RUNNING", "PAUSE", "SLICING"]);
 
 const engineOf = (p: Printer): PrinterEngine => (p.engine === "orca" ? "orca" : "bambu");
 
-/** What the printer shows and reports as the job's name; the history picks the run up under it. */
-export const taskNameOf = (test: CalibrationTest) => `Calibration · ${TESTS[test].name}`;
+export { taskNameOf };
 
 /** A setting as the profiles keep it: a string, or a list of strings. */
 type Setting = string | string[];

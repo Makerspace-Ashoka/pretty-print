@@ -295,6 +295,9 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
 };
 
+/** What the printer shows and reports as a calibration print's job name; the history finds the run under it. */
+export const taskNameOf = (test: CalibrationTest) => `Calibration · ${TESTS[test].name}`;
+
 /** Models whose firmware takes the `extrusion_cali` command (Bambu Studio: SERIES_X1, or the i3 arch: A1). The H2 series, P2S and P1 run it from a file instead. */
 export function supportsAutoPa(model: string): boolean {
   return /\b(X1|A1)(?![0-9])/i.test(model);
