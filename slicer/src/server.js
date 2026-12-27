@@ -132,8 +132,8 @@ function engineOf(body) {
   return engine;
 }
 
-/** The plate type, which only Bambu Studio's CLI takes. */
-const bedArgs = (engine, bedType) => (engine === "bambu" ? ["--curr-bed-type", bedType] : []);
+/** The plate type. Both CLIs take it; Orca left without it falls back to Cool Plate and its bed temperatures. */
+const bedArgs = (_engine, bedType) => ["--curr-bed-type", bedType];
 
 /**
  * The CLI's own report of a run (outputdir/result.json): return code, error
