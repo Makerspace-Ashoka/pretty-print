@@ -1,4 +1,5 @@
-import { useMemo, useState, type MouseEvent } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { useId, useMemo, useState, type MouseEvent } from "react";
 
 import { useFilaments, useMe, usePrinters } from "@client/lib/api";
 import {
@@ -18,10 +19,11 @@ import { Button, IconButton } from "@client/ui/button";
 import { Checkbox } from "@client/ui/checkbox";
 import { useMenu, type MenuEntry } from "@client/ui/context-menu";
 import { anchorFor } from "@client/ui/context-menu-logic";
+import { useReducedMotion } from "@client/ui/creature";
 import { ColourPicker, type ColourValue } from "@client/ui/colour-picker";
 import { SearchField, TextField } from "@client/ui/fields";
 import { Dialog } from "@client/ui/overlay";
-import { PixelIcon } from "@client/ui/pixel/icons";
+import { PixelIcon, type IconName } from "@client/ui/pixel/icons";
 import { Select, Swatch } from "@client/ui/select";
 import { Skeleton } from "@client/ui/surface";
 import { Tabs } from "@client/ui/tabs";
@@ -62,15 +64,24 @@ export function ProfileSections({ printer }: { printer: PrinterView }) {
   if (!admin) return null;
   if (!profiles.data) {
     return (
-      <div className="flex flex-col gap-3 border-t border-rule pt-4">
-        <Heading>Filament profiles</Heading>
-        {profiles.error ? <p className="m-0 text-[0.9rem] font-semibold text-back-deep">{profiles.error.message}</p> : <Skeleton className="h-24" />}
+      <div className="flex flex-col gap-3">
+        {profiles.error ? (
+          <div className="flex flex-col gap-2 border-t border-rule pt-4">
+            <Heading>Filament profiles</Heading>
+            <p className="m-0 text-[0.9rem] font-semibold text-back-deep">{profiles.error.message}</p>
+          </div>
+        ) : (
+          <>
+            <Skeleton className="h-[3.75rem]" />
+            <Skeleton className="h-[3.75rem]" />
+          </>
+        )}
       </div>
     );
   }
   const data = profiles.data;
   return (
-    <>
+    <div className="flex flex-col gap-3">
       <KindSection kind="filament" printer={printer} data={data} onEdit={edit} onConfirm={setConfirm} />
       <KindSection kind="process" printer={printer} data={data} onEdit={edit} onConfirm={setConfirm} />
       <ProfileEditor
@@ -84,7 +95,7 @@ export function ProfileSections({ printer }: { printer: PrinterView }) {
         }}
       />
       <ConfirmDialog confirm={confirm} onClose={() => setConfirm(null)} />
-    </>
+    </div>
   );
 }
 
@@ -148,6 +159,70 @@ function ConfirmDialog({ confirm, onClose }: { confirm: Confirm | null; onClose:
 
 /* ---------- one kind's section ---------- */
 
+/** Each kind its own marker and wash, so the two folds are told apart at a glance: pink spools, sky-blue layers. */
+const LOOK: Record<ProfileKind, { icon: IconName; card: string; ink: string }> = {
+  filament: { icon: "spool", card: "bg-back-wash [--px-c:color-mix(in_srgb,var(--color-back)_45%,var(--color-back-wash))]", ink: "text-back-deep" },
+  process: { icon: "layers", card: "bg-wait-wash [--px-c:color-mix(in_srgb,var(--color-wait)_60%,var(--color-wait-wash))]", ink: "text-wait-deep" },
+};
+
+const foldKey = (kind: ProfileKind) => `pp.printer.fold.${kind}`;
+
+/** Open or shut, remembered per kind on this browser. Shut at first, unless there is nothing in it yet (so its hint is seen). */
+function useFold(kind: ProfileKind, empty: boolean) {
+  const [open, setOpen] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem(foldKey(kind));
+      if (saved === "1" || saved === "0") return saved === "1";
+    } catch {
+      // Storage refused (private mode): just not remembered.
+    }
+    return empty;
+  });
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    try {
+      window.localStorage.setItem(foldKey(kind), next ? "1" : "0");
+    } catch {
+      // Not remembered, still toggled.
+    }
+  };
+  return [open, toggle] as const;
+}
+
+const PREVIEW_DOTS = 6;
+
+/** What a shut fold shows of its insides: a filament list's colours, or a process list's default. */
+function Preview({ kind, list }: { kind: ProfileKind; list: ProfileView[] }) {
+  if (list.length === 0) return <span className="text-[0.84rem] text-quiet">None added yet</span>;
+  if (kind === "process") {
+    const fallback = list.find((p) => p.isDefault);
+    return (
+      <span className="block truncate text-[0.84rem] text-quiet">
+        {fallback ? (
+          <>
+            Default <span className="font-semibold text-text">{fallback.name}</span>
+          </>
+        ) : (
+          "No default yet"
+        )}
+      </span>
+    );
+  }
+  const seen = new Set<string>();
+  const colours = list.flatMap((p) => p.colours).filter((c) => !seen.has(c.colourId) && Boolean(seen.add(c.colourId)));
+  if (colours.length === 0) return <span className="text-[0.84rem] text-quiet">No colours yet</span>;
+  const more = colours.length - PREVIEW_DOTS;
+  return (
+    <span className="flex items-center gap-1 pt-0.5" aria-label={`${colours.length} ${colours.length === 1 ? "colour" : "colours"}`}>
+      {colours.slice(0, PREVIEW_DOTS).map((c) => (
+        <Swatch key={c.id} hex={profileColourLook(c).swatch} size={14} />
+      ))}
+      {more > 0 && <span className="tnum ml-0.5 text-[0.78rem] font-semibold text-quiet">+{more}</span>}
+    </span>
+  );
+}
+
 function KindSection({
   kind,
   printer,
@@ -169,31 +244,71 @@ function KindSection({
   const group = kind === "filament" ? data.filamentGroup : data.processGroup;
   const others = group.printers.filter((p) => p.code !== printer.code);
   const words = WORDS[kind];
+  const look = LOOK[kind];
+  const [open, toggle] = useFold(kind, list.length === 0);
+  const reduced = useReducedMotion();
+  const bodyId = useId();
 
   return (
-    <section aria-label={words.title} className="flex flex-col gap-3 border-t border-rule pt-4">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <Heading>{words.title}</Heading>
-          {others.length > 0 && <p className="m-0 mt-1 text-[0.84rem] text-quiet">Shared with {others.map((p) => p.name).join(", ")}</p>}
-        </div>
-        <div className="flex flex-none items-center gap-1">
+    <section aria-label={words.title} className={`px flex flex-col ${look.card}`}>
+      <div className="flex items-center gap-2 py-2.5 pl-3 pr-2">
+        <h3 className="m-0 min-w-0 flex-1">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={bodyId}
+            onClick={toggle}
+            className="flex w-full min-w-0 cursor-pointer items-center gap-3 text-left outline-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-link"
+          >
+            <span aria-hidden className={`px grid size-9 flex-none place-items-center bg-card [--px-c:var(--color-ink)] [--px-d:2px] [--px-dc:var(--color-ink)] [--px-r:8px] ${look.ink}`}>
+              <PixelIcon name={look.icon} size={18} />
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="flex items-baseline gap-2">
+                <span className="text-[0.78rem] font-semibold uppercase tracking-[0.06em] text-text">{words.title}</span>
+                <span className={`tnum text-[0.8rem] font-semibold ${look.ink}`}>{list.length}</span>
+              </span>
+              <Preview kind={kind} list={list} />
+            </span>
+            <PixelIcon name="down" size={14} className={`flex-none text-quiet transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
+          </button>
+        </h3>
+        {/* Its own buttons do their own thing: never the fold's. */}
+        <div className="flex flex-none items-center gap-1" onClick={(e) => e.stopPropagation()}>
           <IconButton size="s" icon="link" label={`Sync ${words.title.toLowerCase()} with other printers`} onClick={() => setSyncing(true)} />
           {calibrate && <IconButton icon="nozzle" label="Calibrate" onClick={() => calibrate(null)} />}
           <IconButton icon="gear" label={words.add} onClick={() => setAdding(true)} />
         </div>
       </div>
+      {others.length > 0 && <p className="m-0 -mt-1 pb-2.5 pl-[3.75rem] pr-3 text-[0.84rem] text-quiet">Shared with {others.map((p) => p.name).join(", ")}</p>}
 
-      {list.length === 0 ? (
-        <p className="m-0 text-[0.9rem] leading-snug text-quiet">None added yet, so plates on this printer have no {words.one} to use. Pick some with the gear button above.</p>
-      ) : (
-        <ul className="m-0 flex list-none flex-col gap-2 p-0">
-          {list.map((p) => (
-            <ProfileRow key={p.id} code={printer.code} profile={p} onEdit={onEdit} onConfirm={onConfirm} onCalibrate={calibrate} />
-          ))}
-        </ul>
-      )}
-      {kind === "process" && list.length === 1 && <p className="m-0 text-[0.84rem] leading-snug text-quiet">Add or duplicate a process profile to pick a different default.</p>}
+      <div id={bodyId}>
+        <AnimatePresence initial={false}>
+          {open && (
+            <motion.div
+              key="body"
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={reduced ? { duration: 0 } : { duration: 0.22, ease: [0.3, 0.7, 0.4, 1] }}
+              className="overflow-hidden"
+            >
+              <div className="flex flex-col gap-3 px-3 pb-3 pt-0.5">
+                {list.length === 0 ? (
+                  <p className="m-0 text-[0.9rem] leading-snug text-quiet">None added yet, so plates on this printer have no {words.one} to use. Pick some with the gear button above.</p>
+                ) : (
+                  <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                    {list.map((p) => (
+                      <ProfileRow key={p.id} code={printer.code} profile={p} onEdit={onEdit} onConfirm={onConfirm} onCalibrate={calibrate} />
+                    ))}
+                  </ul>
+                )}
+                {kind === "process" && list.length === 1 && <p className="m-0 text-[0.84rem] leading-snug text-quiet">Add or duplicate a process profile to pick a different default.</p>}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
       <AddDialog kind={kind} code={printer.code} list={list} open={adding} onClose={() => setAdding(false)} />
       <SyncDialog kind={kind} printer={printer} group={group} open={syncing} onClose={() => setSyncing(false)} />
       {kind === "filament" && <CalibrateDialog printer={printer} data={data} target={calibrating} onClose={() => setCalibrating(null)} />}
@@ -267,7 +382,7 @@ function ProfileRow({
   const openMenu = (e: MouseEvent<HTMLButtonElement>) => menu.open(anchorFor(e.currentTarget.getBoundingClientRect()), items, { label: profile.name, from: e.currentTarget });
 
   return (
-    <li {...menu.bind(items, { label: profile.name })} className="px flex flex-col gap-2 bg-well px-3 py-2.5 [--px-c:var(--color-rule)]">
+    <li {...menu.bind(items, { label: profile.name })} className="px flex flex-col gap-2 bg-card px-3 py-2.5 [--px-c:var(--color-rule)]">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
