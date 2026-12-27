@@ -4,6 +4,7 @@ import { useFilaments, useMe, usePrinters } from "@client/lib/api";
 import {
   useAddColour,
   useAddProfiles,
+  useCreateProfile,
   useDuplicateProfile,
   usePatchProfile,
   usePrinterProfiles,
@@ -27,6 +28,7 @@ import { Tabs } from "@client/ui/tabs";
 import { useToast } from "@client/ui/toast";
 import type { PrinterView } from "@shared/api";
 import { choosableFilament } from "@shared/filaments";
+import { basedOnOther, presetLabels, presetName } from "@shared/preset-names";
 import { isHexId } from "@shared/profile-colours";
 import type { PrinterProfiles, ProfileColourView, ProfileGroupView, ProfileKind, ProfileView } from "@shared/profiles";
 
@@ -200,7 +202,6 @@ function KindSection({
 }
 
 const hasChanges = (o: Record<string, unknown>) => Object.keys(o).length > 0;
-const stripPrinter = (name: string) => name.replace(/ @.*$/, "");
 
 function ProfileRow({
   code,
@@ -276,7 +277,7 @@ function ProfileRow({
             {profile.isDefault && <Tag tone="flame">Default</Tag>}
             {profile.hidden && <Tag>Hidden</Tag>}
           </div>
-          {stripPrinter(profile.base) !== stripPrinter(profile.name) && <p className="m-0 mt-0.5 truncate text-[0.82rem] text-quiet">Based on {profile.base}</p>}
+          {basedOnOther(profile) && <p className="m-0 mt-0.5 truncate text-[0.82rem] text-quiet">Based on {presetName(profile.base)}</p>}
         </div>
         <IconButton size="s" icon="dots" label={`More for ${profile.name}`} onClick={openMenu} />
       </div>
@@ -313,7 +314,12 @@ function ProfileRow({
             options={[
               ...left.map((c) => ({ value: c.id, label: c.name, lead: <Swatch hex={c.hex} /> })),
               ...shared.map((c) => ({ value: c.id, label: c.name, lead: <Swatch hex={c.stops && c.stops.length > 1 ? c.stops : c.hex} /> })),
-              { value: CUSTOM, label: "Custom colour…", hint: "By hex code, or a gradient", lead: <span aria-hidden className="size-4 flex-none rounded-full bg-[conic-gradient(#e5383b,#ffd02e,#37b24d,#3b7dd8,#8e5bd0,#e5383b)] shadow-[0_0_0_1.5px_var(--color-ink)]" /> },
+              {
+                value: CUSTOM,
+                label: "Custom colour…",
+                hint: "By hex code, or a gradient",
+                lead: <span aria-hidden className="size-4 flex-none rounded-full bg-[conic-gradient(#e5383b,#ffd02e,#37b24d,#3b7dd8,#8e5bd0,#e5383b)] shadow-[0_0_0_1.5px_var(--color-ink)]" />,
+              },
             ]}
           />
         </div>
@@ -406,34 +412,47 @@ function CustomColourDialog({
 
 /* ---------- adding from stock ---------- */
 
+/** The Add box's first tab: what the printer has, and what is ticked to add. */
+const SELECTED = "selected";
+
+/**
+ * Add and remove stock profiles: tick to add, untick to remove. The first tab lists what the printer has under
+ * its own names, then the material tabs list every stock profile under its clean name (no "@…" ending). For
+ * filaments, "New profile" makes one of its own: a name, the stock profile it starts from, and its material.
+ */
 function AddDialog({ kind, code, list, open, onClose }: { kind: ProfileKind; code: string; list: ProfileView[]; open: boolean; onClose: () => void }) {
   const stock = useStockPresets(code, open);
   const add = useAddProfiles(code);
   const remove = useRemoveProfile(code);
   const toast = useToast();
   const [query, setQuery] = useState("");
-  /** Added ones unticked: removed on Save. */
+  /** Profiles the printer has, unticked: removed on Save. */
   const [dropping, setDropping] = useState<Set<string>>(() => new Set());
-  const [material, setMaterial] = useState("all");
+  const [tab, setTab] = useState(() => (list.length ? SELECTED : "all"));
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const [creating, setCreating] = useState(false);
   const bases = new Set(list.map((p) => p.base));
+  const onBase = (name: string) => list.filter((p) => p.base === name);
 
   const rows = useMemo(() => {
     if (!stock.data) return [];
+    const labels = presetLabels(kind === "filament" ? stock.data.filaments.map((f) => f.name) : stock.data.processes.map((p) => p.name));
+    const label = (name: string) => labels.get(name) ?? { name: presetName(name), ending: null };
     if (kind === "filament")
-      return [...stock.data.filaments].sort((a, b) => a.name.localeCompare(b.name)).map((f) => ({ name: f.name, mine: f.mine, group: f.filamentType ?? "Other", hint: f.filamentType ?? "" }));
+      return stock.data.filaments
+        .map((f) => ({ name: f.name, ...pick(label(f.name)), mine: f.mine, group: f.filamentType ?? "Other", hint: f.filamentType ?? "" }))
+        .sort((a, b) => a.label.localeCompare(b.label));
     return [...stock.data.processes]
       .sort((a, b) => Number(a.layerHeight ?? 99) - Number(b.layerHeight ?? 99) || a.name.localeCompare(b.name))
-      .map((p) => ({ name: p.name, mine: p.mine, group: "", hint: p.layerHeight ? `${Number(p.layerHeight).toFixed(2)} mm layers` : "" }));
+      .map((p) => ({ name: p.name, ...pick(label(p.name)), mine: p.mine, group: "", hint: p.layerHeight ? `${Number(p.layerHeight).toFixed(2)} mm layers` : "" }));
   }, [stock.data, kind]);
   // Every material present, "Other" (no type given) last.
   const materials = kind === "filament" ? [...new Set(rows.map((r) => r.group))].sort((a, b) => Number(a === "Other") - Number(b === "Other") || a.localeCompare(b)) : [];
   const q = query.trim().toLowerCase();
-  const shown = rows.filter((r) => (material === "all" || r.group === material) && (!q || r.name.toLowerCase().includes(q)));
+  const matches = (...words: Array<string | null | undefined>) => !q || words.some((w) => w?.toLowerCase().includes(q));
   const chosen = [...picked].filter((n) => !bases.has(n));
   const n = chosen.length;
-  // Every profile built on an unticked stock preset goes, copies included: named so nobody is surprised.
-  const goners = list.filter((p) => dropping.has(p.base));
+  const goners = list.filter((p) => dropping.has(p.id));
   const busy = add.isPending || remove.isPending;
   const changes = n + goners.length;
 
@@ -444,21 +463,36 @@ function AddDialog({ kind, code, list, open, onClose }: { kind: ProfileKind; cod
       else next.add(name);
       return next;
     });
-  const toggleAdded = (name: string) =>
+  /** One profile the printer has, ticked or unticked. */
+  const toggleOwn = (id: string) =>
     setDropping((now) => {
       const next = new Set(now);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  /** A stock profile already on the printer: unticking it takes every profile built on it, copies too. */
+  const toggleStock = (name: string) =>
+    setDropping((now) => {
+      const ids = onBase(name).map((p) => p.id);
+      const allGoing = ids.every((id) => now.has(id));
+      const next = new Set(now);
+      for (const id of ids)
+        if (allGoing) next.delete(id);
+        else next.add(id);
       return next;
     });
   const reset = () => {
     setPicked(new Set());
     setDropping(new Set());
     setQuery("");
+    setCreating(false);
+    form.reset();
   };
   const close = () => {
-    if (busy) return;
+    if (busy || form.busy) return;
     reset();
+    setTab(list.length ? SELECTED : "all");
     onClose();
   };
   const save = async () => {
@@ -469,20 +503,13 @@ function AddDialog({ kind, code, list, open, onClose }: { kind: ProfileKind; cod
       return;
     }
     if (n === 0) {
-      toast.say(goners.length === 1 ? `Removed ${goners[0]!.name}.` : `Removed ${goners.length} ${WORDS[kind].title.toLowerCase()}.`);
-      reset();
-      onClose();
+      close();
       return;
     }
     add.mutate(
       { kind, bases: chosen },
       {
-        onSuccess: (made) => {
-          const said = [made.length === 1 ? `Added ${made[0]!.name}` : `Added ${made.length} ${WORDS[kind].title.toLowerCase()}`, goners.length ? `removed ${goners.length}` : ""].filter(Boolean).join(", ");
-          toast.say(`${said}.`);
-          reset();
-          onClose();
-        },
+        onSuccess: close,
         onError: (e) => {
           const done = (e as { added?: ProfileView[] }).added ?? [];
           setDropping(new Set());
@@ -494,72 +521,270 @@ function AddDialog({ kind, code, list, open, onClose }: { kind: ProfileKind; cod
     );
   };
 
+  const form = useNewProfile({
+    code,
+    rows,
+    materials: materials.filter((m) => m !== "Other"),
+    taken: list.map((p) => p.name),
+    onBack: () => setCreating(false),
+    onMade: () => {
+      setCreating(false);
+      setQuery("");
+      setTab(SELECTED);
+    },
+  });
+
+  const own = list.filter((p) => matches(p.name, p.base, p.filamentType));
+  const toAdd = rows.filter((r) => chosen.includes(r.name) && matches(r.label, r.name));
+  const shown = rows.filter((r) => (tab === "all" || r.group === tab) && matches(r.label, r.name));
+
   return (
     <Dialog
       open={open}
       onClose={close}
       wide
-      title={WORDS[kind].add}
+      title={creating ? "New filament profile" : WORDS[kind].add}
       footer={
-        <>
-          <span className="tnum mr-auto self-center text-[0.86rem] text-quiet">
-            {changes === 0 ? "Nothing changed" : [n ? `${n} to add` : "", goners.length ? `${goners.length} to remove` : ""].filter(Boolean).join(" · ")}
-          </span>
-          <Button onClick={close} disabled={busy}>
-            Cancel
-          </Button>
-          <Button kind="main" icon={goners.length && !n ? "trash" : "check"} disabled={changes === 0} busy={busy && "Saving"} onClick={() => void save()}>
-            {goners.length && !n ? (goners.length === 1 ? "Remove profile" : `Remove ${goners.length} profiles`) : n && !goners.length ? (n === 1 ? "Add profile" : `Add ${n} profiles`) : "Save"}
-          </Button>
-        </>
+        creating ? (
+          form.footer
+        ) : (
+          <>
+            {kind === "filament" && (
+              <Button kind="ghost" icon="plus" onClick={() => setCreating(true)} disabled={busy || !stock.data}>
+                New profile
+              </Button>
+            )}
+            <span className="tnum mr-auto self-center text-[0.86rem] text-quiet">
+              {changes === 0 ? "" : [n ? `${n} to add` : "", goners.length ? `${goners.length} to remove` : ""].filter(Boolean).join(" · ")}
+            </span>
+            <Button onClick={close} disabled={busy}>
+              Cancel
+            </Button>
+            <Button kind="main" icon={goners.length && !n ? "trash" : "check"} disabled={changes === 0} busy={busy && "Saving"} onClick={() => void save()}>
+              {goners.length && !n ? (goners.length === 1 ? "Remove profile" : `Remove ${goners.length} profiles`) : n && !goners.length ? (n === 1 ? "Add profile" : `Add ${n} profiles`) : "Save"}
+            </Button>
+          </>
+        )
       }
     >
-      <div className="flex flex-col gap-3">
-        <p className="m-0 text-[0.9rem] text-quiet">Tick the stock profiles this printer should have; untick one to remove it. You can change their settings and names once they are added.</p>
-        {goners.length > 0 && (
-          <p className="m-0 text-[0.86rem] font-semibold text-back-deep" role="status">
-            Removes {goners.map((p) => p.name).join(", ")}
-            {goners.some((p) => Object.keys(p.overrides).length > 0 || p.colours.length > 0) ? ", with their own settings and colours." : "."}
-          </p>
-        )}
-        <SearchField value={query} onChange={setQuery} placeholder="Search the profiles" />
-        {materials.length > 1 && <Tabs size="s" scroll label="Material" value={material} onChange={setMaterial} items={[{ value: "all", label: "All" }, ...materials.map((m) => ({ value: m, label: m }))]} />}
-        <div className="max-h-[min(52vh,26rem)] overflow-y-auto">
-          {stock.error ? (
-            <p className="m-0 text-[0.9rem] font-semibold text-back-deep">{stock.error.message}</p>
-          ) : !stock.data ? (
-            <Skeleton className="h-40" />
-          ) : shown.length === 0 ? (
-            <p className="m-0 py-6 text-center text-[0.9rem] text-quiet">Nothing matches.</p>
-          ) : (
-            <ul className="m-0 flex list-none flex-col p-0">
-              {shown.map((r) => {
-                const already = bases.has(r.name);
-                const dropped = already && dropping.has(r.name);
-                const flip = () => (already ? toggleAdded(r.name) : toggle(r.name));
-                return (
-                  <li key={r.name}>
-                    {/* The whole row toggles; the tick box is the keyboard's way in. */}
-                    <div
-                      onClick={() => !busy && flip()}
-                      className={`swipe flex w-full items-center gap-2.5 px-2.5 py-2 text-left ${busy ? "cursor-not-allowed" : "cursor-pointer"}`}
-                    >
-                      <Checkbox checked={already ? !dropped : picked.has(r.name)} disabled={busy} label={r.name} onChange={flip} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[0.92rem] font-medium">{r.name}</span>
-                        {(r.hint || r.mine) && <span className="block text-[0.8rem] text-quiet">{[r.hint, r.mine ? "Set up by the makerspace" : ""].filter(Boolean).join(" · ")}</span>}
-                      </span>
-                      {already && <Tag>{dropped ? "Removing" : "Added"}</Tag>}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+      {creating ? (
+        form.body
+      ) : (
+        <div className="flex flex-col gap-3">
+          {goners.length > 0 && (
+            <p className="m-0 text-[0.86rem] font-semibold text-back-deep" role="status">
+              Removes {goners.map((p) => p.name).join(", ")}
+              {goners.some((p) => Object.keys(p.overrides).length > 0 || p.colours.length > 0) ? ", with their own settings and colours." : "."}
+            </p>
           )}
+          <SearchField value={query} onChange={setQuery} placeholder="Search the profiles" />
+          <Tabs
+            size="s"
+            scroll
+            label="Show"
+            value={tab}
+            onChange={setTab}
+            items={[{ value: SELECTED, label: "Selected", count: list.length + n }, { value: "all", label: "All" }, ...(materials.length > 1 ? materials.map((m) => ({ value: m, label: m })) : [])]}
+          />
+          <div className="max-h-[min(52vh,26rem)] overflow-y-auto">
+            {stock.error ? (
+              <p className="m-0 text-[0.9rem] font-semibold text-back-deep">{stock.error.message}</p>
+            ) : !stock.data ? (
+              <Skeleton className="h-40" />
+            ) : tab === SELECTED ? (
+              own.length + toAdd.length === 0 ? (
+                <p className="m-0 py-6 text-center text-[0.9rem] text-quiet">{q ? "Nothing matches." : "None yet. Tick some on the All tab."}</p>
+              ) : (
+                <ul className="m-0 flex list-none flex-col p-0">
+                  {own.map((p) => (
+                    <PickRow
+                      key={p.id}
+                      label={p.name}
+                      sub={[basedOnOther(p) ? `Based on ${presetName(p.base)}` : "", p.filamentType ?? "", p.hidden ? "Hidden" : ""]}
+                      checked={!dropping.has(p.id)}
+                      tag={dropping.has(p.id) ? "Removing" : null}
+                      busy={busy}
+                      onFlip={() => toggleOwn(p.id)}
+                    />
+                  ))}
+                  {toAdd.map((r) => (
+                    <PickRow key={r.name} label={r.label} sub={[r.ending ?? "", r.hint]} checked tag="To add" busy={busy} onFlip={() => toggle(r.name)} />
+                  ))}
+                </ul>
+              )
+            ) : shown.length === 0 ? (
+              <p className="m-0 py-6 text-center text-[0.9rem] text-quiet">Nothing matches.</p>
+            ) : (
+              <ul className="m-0 flex list-none flex-col p-0">
+                {shown.map((r) => {
+                  const mine = onBase(r.name);
+                  const already = mine.length > 0;
+                  const going = already && mine.every((p) => dropping.has(p.id));
+                  // Added under its own name (an eSUN copy of a Generic profile): say so, or it looks missing.
+                  const renamed = mine.filter((p) => p.name !== r.label).map((p) => p.name);
+                  return (
+                    <PickRow
+                      key={r.name}
+                      label={r.label}
+                      ending={r.ending}
+                      sub={[r.hint, r.mine ? "Set up by the makerspace" : "", renamed.length ? `Added as ${renamed.join(", ")}` : ""]}
+                      checked={already ? !going : picked.has(r.name)}
+                      tag={already ? (going ? "Removing" : "Added") : null}
+                      busy={busy}
+                      onFlip={() => (already ? toggleStock(r.name) : toggle(r.name))}
+                    />
+                  );
+                })}
+              </ul>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </Dialog>
   );
+}
+
+const pick = (l: { name: string; ending: string | null }) => ({ label: l.name, ending: l.ending });
+
+/** One row of the Add box: the whole row toggles; the tick box is the keyboard's way in. */
+function PickRow({
+  label,
+  ending,
+  sub,
+  checked,
+  tag,
+  busy,
+  onFlip,
+}: {
+  label: string;
+  ending?: string | null;
+  sub: string[];
+  checked: boolean;
+  tag: string | null;
+  busy: boolean;
+  onFlip: () => void;
+}) {
+  const said = sub.filter(Boolean).join(" · ");
+  return (
+    <li>
+      <div onClick={() => !busy && onFlip()} className={`swipe flex w-full items-center gap-2.5 px-2.5 py-2 text-left ${busy ? "cursor-not-allowed" : "cursor-pointer"}`}>
+        <Checkbox checked={checked} disabled={busy} label={label} onChange={onFlip} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[0.92rem] font-medium">
+            {label}
+            {ending && <span className="ml-1.5 text-[0.78rem] font-normal text-faint">{ending}</span>}
+          </span>
+          {said && <span className="block truncate text-[0.8rem] text-quiet">{said}</span>}
+        </span>
+        {tag && <Tag>{tag}</Tag>}
+      </div>
+    </li>
+  );
+}
+
+type StockRow = { name: string; label: string; ending: string | null; group: string; hint: string };
+
+/**
+ * The Add box's other face, for a filament profile of its own: a name, the stock profile it starts from
+ * (searched), and its material, filled in from that profile. Made at once; the box then shows it on its
+ * Selected tab. Answers the form and its buttons, for the one box to show.
+ */
+function useNewProfile({ code, rows, materials, taken, onBack, onMade }: { code: string; rows: StockRow[]; materials: string[]; taken: string[]; onBack: () => void; onMade: () => void }) {
+  const create = useCreateProfile(code);
+  const [name, setName] = useState("");
+  const [from, setFrom] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  // The material follows the profile picked until someone picks one.
+  const [material, setMaterial] = useState<string | null>(null);
+  const base = rows.find((r) => r.name === from) ?? null;
+  const type = material ?? (base?.group && base.group !== "Other" ? base.group : null);
+  const clean = name.trim();
+  const clash = clean && taken.some((t) => t.toLowerCase() === clean.toLowerCase()) ? "This printer already has a profile with that name." : null;
+  const q = query.trim().toLowerCase();
+  const shown = rows.filter((r) => !q || r.label.toLowerCase().includes(q) || r.group.toLowerCase().includes(q));
+  const fields = (create.error as { fields?: Record<string, string> } | null)?.fields ?? {};
+  const reset = () => {
+    setName("");
+    setFrom(null);
+    setQuery("");
+    setMaterial(null);
+    create.reset();
+  };
+  const back = () => {
+    reset();
+    onBack();
+  };
+  const make = () => {
+    if (!clean || !base || clash) return;
+    create.mutate(
+      { kind: "filament", base: base.name, name: clean, ...(type && type !== base.group ? { filamentType: type } : {}) },
+      {
+        onSuccess: () => {
+          reset();
+          onMade();
+        },
+      },
+    );
+  };
+
+  return {
+    busy: create.isPending,
+    reset,
+    footer: (
+      <>
+        <Button kind="ghost" icon="left" onClick={back} disabled={create.isPending} className="mr-auto">
+          Back
+        </Button>
+        <Button kind="main" icon="check" disabled={!clean || !base || Boolean(clash)} busy={create.isPending && "Creating"} onClick={make}>
+          Create
+        </Button>
+      </>
+    ),
+    body: (
+      <div className="flex flex-col gap-3">
+        <TextField label="Name" placeholder="eSUN PLA-Matte" value={name} maxLength={80} autoFocus onChange={(e) => setName(e.target.value)} error={clash ?? fields.name ?? undefined} />
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[0.86rem] font-semibold text-text">Start from</span>
+          <SearchField value={query} onChange={setQuery} placeholder="Search the stock profiles" />
+          <ul role="radiogroup" aria-label="Start from" className="m-0 flex max-h-[min(36vh,18rem)] list-none flex-col overflow-y-auto p-0">
+            {shown.length === 0 && <li className="py-4 text-center text-[0.9rem] text-quiet">Nothing matches.</li>}
+            {shown.map((r) => {
+              const on = r.name === from;
+              return (
+                <li key={r.name}>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => setFrom(r.name)}
+                    className={`swipe flex w-full cursor-pointer items-center gap-2.5 px-2.5 py-1.5 text-left ${on ? "font-semibold text-link" : ""}`}
+                  >
+                    <span className="min-w-0 flex-1 truncate text-[0.9rem]">
+                      {r.label}
+                      {r.ending && <span className="ml-1.5 text-[0.78rem] font-normal text-faint">{r.ending}</span>}
+                    </span>
+                    <span className="text-[0.78rem] text-quiet">{r.hint}</span>
+                    {on && <PixelIcon name="check" size={12} className="flex-none" />}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+        {base && materials.length > 0 && (
+          <Select
+            label="Material"
+            value={type ?? materials[0]!}
+            onChange={setMaterial}
+            options={materials.map((m) => ({ value: m, label: m }))}
+            hint={type === base.group || !type ? `As ${base.label}.` : `${base.label} is ${base.group}; this one is set to ${type}.`}
+            error={fields.filamentType}
+          />
+        )}
+        {create.error && !fields.name && !fields.filamentType && <p className="m-0 text-[0.86rem] font-semibold text-back-deep">{create.error.message}</p>}
+      </div>
+    ),
+  };
 }
 
 /* ---------- syncing with other printers ---------- */

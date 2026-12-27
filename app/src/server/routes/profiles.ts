@@ -10,6 +10,7 @@ import { HttpError, body, notFound } from "@server/http";
 import { normaliseCode } from "@server/ids";
 import { clearOptions } from "@server/options-cache";
 import { isKnownColour } from "@server/profile-match";
+import { presetName } from "@shared/preset-names";
 import { MAX_STOPS, MIN_STOPS, isHexId, normaliseHex, normaliseStops } from "@shared/profile-colours";
 import { copyName, uniqueName } from "@server/profile-resolve";
 import {
@@ -55,7 +56,8 @@ const Stops = z
     return stops;
   });
 
-const AddInput = z.object({ kind: Kind, base: z.string().min(1).max(200), name: Name.optional() });
+/** `name`: a new profile of its own (refused when taken); `filamentType`: its material, when not the base's. */
+const AddInput = z.object({ kind: Kind, base: z.string().min(1).max(200), name: Name.optional(), filamentType: z.string().trim().min(1).max(30).optional() });
 const DuplicateInput = z.object({ name: Name.optional() });
 const PatchInput = z.object({ name: Name.optional(), overrides: OverridesInput.optional(), isDefault: z.boolean().optional(), hidden: z.boolean().optional() });
 /** With stops the colour is a gradient, and its colourId is the first stop whatever was sent. */
@@ -164,9 +166,19 @@ export const profileRoutes = new Hono()
       throw new HttpError(502, error instanceof SlicerError ? error.message : "Could not read that profile.");
     }
     const groupId = printer[groupColumn(input.kind)];
+    // Another material only among those the slicer knows for this printer; it goes in the slicer setting too.
+    const baseType = (firstOf(values.filament_type) as string | undefined) ?? null;
+    const types = new Set(stockFilaments(stock).map((f) => f.filamentType).filter(Boolean));
+    const otherType = input.kind === "filament" && input.filamentType && input.filamentType !== baseType ? input.filamentType : null;
+    if (otherType && !types.has(otherType)) throw new HttpError(400, `${otherType} is not a material the slicer knows for this printer.`, { filamentType: "Pick one of the materials." });
     const made = await db.transaction(async (tx) => {
       const existing = await profilesOf(groupId, input.kind, tx);
-      const name = uniqueName(input.name ?? input.base, existing.map((p) => p.name));
+      // A name asked for is the person's: taken, it is refused, not quietly numbered.
+      if (input.name && existing.some((p) => p.name.toLowerCase() === input.name!.toLowerCase())) {
+        throw new HttpError(409, `This printer already has a profile called ${input.name}.`, { name: "Pick another name." });
+      }
+      // From stock: the stock name without the slicer's "@…" ending.
+      const name = input.name ?? uniqueName(presetName(input.base), existing.map((p) => p.name));
       const [row] = await tx
         .insert(printerProfiles)
         .values({
@@ -174,8 +186,8 @@ export const profileRoutes = new Hono()
           kind: input.kind,
           name,
           base: input.base,
-          overrides: {},
-          filamentType: input.kind === "filament" ? ((firstOf(values.filament_type) as string | undefined) ?? null) : null,
+          overrides: otherType ? { filament_type: [otherType] } : {},
+          filamentType: input.kind === "filament" ? (otherType ?? baseType) : null,
           filamentId: input.kind === "filament" ? ((firstOf(values.filament_id) as string | undefined) ?? null) : null,
           isDefault: input.kind === "process" && existing.length === 0,
         })

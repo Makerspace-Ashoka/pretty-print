@@ -10,6 +10,7 @@ import { Skeleton } from "@client/ui/surface";
 import { Tabs } from "@client/ui/tabs";
 import { useToast } from "@client/ui/toast";
 import { OTHERS, colourGroupsOf, diffOverrides, fieldsOf, firstOf, isNumberText, isOn, isSplit, sameValue, tabsFor, withSlicerDefaults, writeAll, writeAt, type ProfileField } from "@shared/profile-fields";
+import { basedOnOther, presetName } from "@shared/preset-names";
 import type { Overrides, ProfileColourView, ProfileValue, ProfileView } from "@shared/profiles";
 
 import { profileColourLook } from "./colours";
@@ -166,7 +167,7 @@ function Editor({
         ) : (
           <div className="flex flex-col gap-1">
             <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} error={name.trim() ? null : "Give it a name."} />
-            {profile.base !== profile.name && <p className="m-0 text-[0.84rem] text-quiet">Based on {profile.base}</p>}
+            {basedOnOther(profile) && <p className="m-0 text-[0.84rem] text-quiet">Based on {presetName(profile.base)}</p>}
             <div className="mt-2 flex flex-col gap-1">
               {cannotHide ? (
                 <p className="m-0 text-[0.84rem] text-quiet">This is the default process, so it stays in the slicer list. Make another one the default to hide it.</p>

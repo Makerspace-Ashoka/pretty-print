@@ -71,6 +71,15 @@ export const useAddProfile = (code: string) =>
  * names are made unique on the server, so not side by side), and one refresh
  * at the end. Stops at the first failure and says how far it got.
  */
+/** A new profile of its own: a name, the stock preset it starts from, and its material when not that preset's. */
+export const useCreateProfile = (code: string) => {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (input: { kind: ProfileKind; base: string; name: string; filamentType?: string }) => request<ProfileView>(base(code), { method: "POST", json: input }),
+    onSettled: refresh,
+  });
+};
+
 export const useAddProfiles = (code: string) => {
   const refresh = useRefresh();
   return useMutation({
