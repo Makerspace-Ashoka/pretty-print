@@ -4,7 +4,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 
 import { runCli, cliVersion } from "./cli.js";
-import { ENGINES, listCatalogue, listPresets, materializePreset, presetsFor, reloadPresets, resolvePreset } from "./presets.js";
+import { ENGINES, listCatalogue, listPresets, machineOverridesOf, machineValuesOf, materializePreset, presetsFor, reloadPresets, resolvePreset } from "./presets.js";
 import { extruderPlan, remapPaint } from "./extruder.js";
 import { createProgress, createTiming } from "./progress.js";
 import { readSliceInfo } from "./threemf.js";
@@ -264,8 +264,9 @@ async function slicePlate(body, job) {
   if (!OUTPUT_RE.test(output)) throw Object.assign(new Error("output must be plates/<name>.3mf"), { status: 400 });
   const arrange = body.arrange !== false;
   const engine = engineOf(body);
+  const machineOverrides = machineOverridesOf(body.machineOverrides);
   // A chosen nozzle or toolhead: which filament slot the objects take, and what else it needs.
-  const plan = extruderPlan({ extruder: body.extruder, filamentMap: body.filamentMap, filaments: asked, machineConfig: resolvePreset(body.machine, engine), engine, nozzles: body.nozzles });
+  const plan = extruderPlan({ extruder: body.extruder, filamentMap: body.filamentMap, filaments: asked, machineConfig: { ...resolvePreset(body.machine, engine), ...machineOverrides }, engine, nozzles: body.nozzles });
   const filaments = plan.filaments;
   // Parallel to the filaments asked for; a padded slot (Orca, chosen nozzle) repeats the first one's.
   const asOverrides = Array.isArray(body.filamentOverrides)
@@ -321,7 +322,7 @@ async function slicePlate(body, job) {
       "--debug", "4",
       "--arrange", spread ? "1" : "0",
       "--ensure-on-bed",
-      "--load-settings", `${materializePreset(body.machine, plan.machine, engine)};${materializePreset(body.process, overrides, engine)}`,
+      "--load-settings", `${materializePreset(body.machine, machineValuesOf(machineOverrides, plan.machine), engine)};${materializePreset(body.process, overrides, engine)}`,
       "--load-filaments", filaments.map((f, i) => materializePreset(f, filamentOverrides[i], engine)).join(";"),
       ...bedArgs(engine, body.bedType ?? ESTIMATE_DEFAULTS.bedType),
       "--slice", "0",
@@ -405,11 +406,12 @@ async function calibrate(body, job) {
   if (!OUTPUT_RE.test(output)) throw Object.assign(new Error("output must be plates/<name>.3mf"), { status: 400 });
   const engine = engineOf(body);
   const range = body.range ?? null;
+  const machineOverrides = machineOverridesOf(body.machineOverrides);
   const userFilament = checkedFilamentOverrides(body.filamentOverrides);
 
   let machineConfig, processConfig, filamentConfig;
   try {
-    machineConfig = resolvePreset(body.machine, engine);
+    machineConfig = { ...resolvePreset(body.machine, engine), ...machineOverrides };
     processConfig = resolvePreset(body.process, engine);
     filamentConfig = { ...resolvePreset(body.filament, engine), ...userFilament };
   } catch (error) {
@@ -440,7 +442,7 @@ async function calibrate(body, job) {
       "--debug", "4",
       "--arrange", "0",
       "--ensure-on-bed",
-      "--load-settings", `${materializePreset(body.machine, plan.machine, engine)};${materializePreset(body.process, built.processOverrides, engine)}`,
+      "--load-settings", `${materializePreset(body.machine, machineValuesOf(machineOverrides, plan.machine), engine)};${materializePreset(body.process, built.processOverrides, engine)}`,
       "--load-filaments", plan.filaments.map(() => materializePreset(body.filament, filamentOverrides, engine)).join(";"),
       ...bedArgs(engine, body.bedType),
       "--slice", "0",
@@ -585,7 +587,7 @@ async function arrangePlate(body) {
       "--orient", "0",
       // Rotation is on unless told otherwise, and only the "=" form can turn it off.
       `--allow-rotations=${rotate ? 1 : 0}`,
-      "--load-settings", `${materializePreset(body.machine, {}, engine)};${materializePreset(fit.process, overrides, engine)}`,
+      "--load-settings", `${materializePreset(body.machine, machineOverridesOf(body.machineOverrides), engine)};${materializePreset(fit.process, overrides, engine)}`,
       "--load-filaments", materializePreset(fit.filament, {}, engine),
       ...bedArgs(engine, body.bedType ?? ESTIMATE_DEFAULTS.bedType),
       "--outputdir", work,
@@ -662,7 +664,7 @@ async function orientPlate(body) {
       "--debug", "2",
       "--orient", "1",
       "--arrange", "0",
-      "--load-settings", `${materializePreset(body.machine, {}, engine)};${materializePreset(fit.process, {}, engine)}`,
+      "--load-settings", `${materializePreset(body.machine, machineOverridesOf(body.machineOverrides), engine)};${materializePreset(fit.process, {}, engine)}`,
       "--load-filaments", materializePreset(fit.filament, {}, engine),
       ...bedArgs(engine, body.bedType ?? ESTIMATE_DEFAULTS.bedType),
       "--outputdir", work,

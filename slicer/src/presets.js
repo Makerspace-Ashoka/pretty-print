@@ -132,6 +132,24 @@ export function resolvePreset(name, engine = "bambu", vendor = undefined, seen =
  * Write the resolved preset where the CLI can read it and return the path.
  * Named by a digest of the content, so an unchanged preset is written once.
  */
+/**
+ * The admin's machine-setting changes from a request, kept only when they are a plain object of string or
+ * string[] values (anything else is ignored). They go into the preset JSON file's values, never into a path or
+ * the CLI arguments.
+ */
+export function machineOverridesOf(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out = {};
+  for (const [key, v] of Object.entries(value)) {
+    if (!/^[a-z][a-z0-9_]{0,63}$/.test(key)) continue;
+    if (typeof v === "string" || (Array.isArray(v) && v.every((x) => typeof x === "string"))) out[key] = v;
+  }
+  return out;
+}
+
+/** The machine values a slice writes over the stock preset: the admin's changes under the slicer's own plan (the chosen nozzle), which always wins. */
+export const machineValuesOf = (machineOverrides, planMachine) => ({ ...machineOverridesOf(machineOverrides), ...planMachine });
+
 export function materializePreset(name, overrides = {}, engine = "bambu") {
   const config = { ...resolvePreset(name, engine), ...overrides };
   const body = JSON.stringify(config, null, 2);
