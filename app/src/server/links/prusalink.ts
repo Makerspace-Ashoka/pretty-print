@@ -190,6 +190,8 @@ export class PrusaLinkLink implements Link {
 
   private fail(res: Response): never {
     if (res.status === 401 || res.status === 403) throw new Error(BAD_PASSWORD);
+    // PrusaLink keeps a sent file on the printer's USB drive: 507 when none is in, or it is full.
+    if (res.status === 507) throw new Error("The printer has no USB drive to save the file on, or it is full. Put a USB drive in the printer and try again.");
     throw new Error(`The printer refused (${res.status}). Is it free to print?`);
   }
 
