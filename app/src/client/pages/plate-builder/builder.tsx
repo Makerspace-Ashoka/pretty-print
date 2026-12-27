@@ -1,6 +1,6 @@
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 
 import {
   RequestError,
@@ -163,6 +163,7 @@ type View = "edit" | "sliced";
 
 export function Builder({ start, options, live, onReload }: { start: Start; options: PrintOptions; live: Map<string, PartView>; onReload: () => void }) {
   const editing = start.plate ?? null;
+  const navigate = useNavigate();
   const homes = useHomes();
   const toast = useToast();
   const client = useQueryClient();
@@ -1258,8 +1259,9 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
         ? "There is nothing on this plate to print."
         : (problemOf([here]) ?? (editing?.demo ? "A demo plate is never sent to a printer." : cannotSend(printerView, printer.name)));
 
-  // Looking at a slice of an older version of what is on screen: say so.
-  const news = newsOf(plate, view === "sliced" && savedAs[tab] !== undefined && changedSince(tab));
+  // Looking at a slice of an older version of what is on screen: the slice is put away until it is sliced again.
+  const stale = view === "sliced" && !locked && Boolean(plate) && savedAs[tab] !== undefined && changedSince(tab);
+  const news = newsOf(plate);
 
   const [busy, setBusy] = useState<AfterSave | null>(null);
   const [conflict, setConflict] = useState<string | null>(null);
@@ -1441,10 +1443,9 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
       toast.say(one ? `${one.name} is saved${one.status === "draft" ? ", not sliced yet" : ""}.` : `${plates.length} plates are saved.`);
     });
 
-  /** Slice the plates and stay: each one's slice takes the editor's place as it is made. */
-  const slice = () =>
+  /** Slice the plates (all open ones, unless told which) and stay: each one's slice takes the editor's place as it is made. */
+  const slice = (list = open.map((t) => t.key)) =>
     run("slice", async () => {
-      const list = open.map((t) => t.key);
       const plates = await act(list, "slice");
       showAs(list, "sliced");
       const started = plates.filter((p) => p.status === "slicing");
@@ -1463,9 +1464,11 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     run("send", async () => {
       const [plate] = await act([tab], "send", options);
       setAsking(false);
-      showAs([tab], "sliced");
       cheerBuddy();
       toast.say(plate!.status === "slicing" ? `Slicing ${plate!.name}. It goes to the ${plate!.printer.name} as soon as it is done.` : `${plate!.name} is on its way to the ${plate!.printer.name}.`);
+      // Sent: its own page follows it from here. With other plates still open in the builder, stay with them.
+      if (open.length > 1) showAs([tab], "sliced");
+      else navigate(`/plates/${encodeURIComponent(plate!.code)}`);
     });
 
   // News from the server while you watch: sliced, failed, not sent, printing.
@@ -1803,7 +1806,26 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
           )}
           {plate && news && <PlateNews plate={plate} news={news} />}
           <div className={`relative h-[min(62dvh,100vw)] min-h-[20rem] bg-well lg:min-h-[28rem] ${several ? "lg:h-[calc(100dvh-26rem)]" : "lg:h-[calc(100dvh-23rem)]"}`}>
-            {view === "sliced" ? (
+            {stale ? (
+              <div className="grid size-full place-items-center p-6">
+                <EmptyState
+                  art="queue-empty"
+                  size="s"
+                  title="Changed since it was sliced"
+                  action={
+                    <Button icon="layers" disabled={Boolean(problemOf([here])) || busy !== null} busy={busy === "slice" && "Starting"} onClick={() => void slice([tab])} title={problemOf([here]) ?? undefined}>
+                      Slice again
+                    </Button>
+                  }
+                >
+                  The slice no longer matches the plate or its settings, so it is put away. Slice it again to see it, or{" "}
+                  <button type="button" className="cursor-pointer font-semibold text-link underline underline-offset-2" onClick={() => showAs([tab], "edit")}>
+                    go back to editing
+                  </button>
+                  .
+                </EmptyState>
+              </div>
+            ) : view === "sliced" ? (
               <SlicedPane plate={plate} onEdit={locked ? null : () => showAs([tab], "edit")} />
             ) : layout.copies.length === 0 ? (
               <div className="grid size-full place-items-center p-6">

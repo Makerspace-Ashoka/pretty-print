@@ -101,10 +101,10 @@ type News = { icon: IconName; tone: Tone; text: ReactNode; link?: boolean };
 
 /**
  * What a saved plate is up to past slicing, in words: off to the printer
- * once it is sliced, sending, printing, why it was not sent, or that the
- * plate here has changed since its slice. Null when there is nothing to say.
+ * once it is sliced, sending, printing, or why it was not sent. Null when
+ * there is nothing to say. (A slice older than the plate is put away by the builder.)
  */
-export function newsOf(plate: PlateDetail | undefined, changed: boolean): News | null {
+export function newsOf(plate: PlateDetail | undefined): News | null {
   if (!plate) return null;
   const name = plate.printer.name;
   switch (plate.status) {
@@ -122,7 +122,6 @@ export function newsOf(plate: PlateDetail | undefined, changed: boolean): News |
   }
   if (plate.sendQueued) return { icon: "send", tone: "plan", text: plate.status === "ready" ? `Sliced. Sending it to the ${name} now.` : `Goes to the ${name} as soon as it is sliced.` };
   if (plate.status === "ready" && plate.sendError) return { icon: "warning", tone: "back", text: <>Sliced, but not sent: {plate.sendError}</> };
-  if (changed && plate.hasFile) return { icon: "info", tone: "wait", text: "You have changed the plate since it was sliced. Slice it again to see the changes." };
   return null;
 }
 
