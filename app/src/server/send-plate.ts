@@ -20,7 +20,7 @@ import { appWorkDir, dataPath, removeStored } from "@server/storage";
 import type { PlateFilament, SendInput } from "@shared/api";
 import { colourOf } from "@shared/filaments";
 import { NO_COLOUR_SETTINGS, colourLabel } from "@shared/profile-colours";
-import { isToolchanger, nozzleCount, nozzleWhere, sendProblem, sendTarget } from "@shared/nozzles";
+import { isToolchanger, nozzleCount, nozzleWhere, rackMapping, sendProblem, sendTarget } from "@shared/nozzles";
 import { clashWords, filamentsOf, kindClash } from "@shared/plate-filaments";
 import { lookOf } from "@shared/printer-look";
 
@@ -148,6 +148,7 @@ export async function sendPlate(plate: PlateRow, options: SendInput): Promise<"s
       ...sendOpts,
       amsTray: trays[0] ?? null,
       trays,
+      nozzles: rackMapping(link.state.hotends, several ? picked : picked.slice(0, 1), map ?? [extruder]),
     });
     return "sent";
   } catch (error) {

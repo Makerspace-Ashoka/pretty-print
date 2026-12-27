@@ -105,19 +105,34 @@ export function nozzlesOf(print: Json): NozzleReading[] {
 }
 
 /**
- * Every hotend in device.nozzle.info[], not only the two on the carriages: ids 0 (right) and 1 (left) are
- * mounted, any other id is one waiting in the H2C's nozzle rack. Entries without an id are skipped.
+ * Every hotend in device.nozzle.info[], not only the two on the carriages, read as Bambu Studio does
+ * (DevNozzleSystem.cpp): an id's low hex digit is its number and a high digit of 1 puts it on the rack, so
+ * 0 is the right carriage, 1 the left, and 0x10–0x15 the H2C's rack slots 1–6. `nozzle.exist` is a bitmask by
+ * id: a rack slot whose bit is clear is empty, even while the report still lists it (its hotend went onto a
+ * carriage). A mounted hotend's `addr_id` is the rack slot it came from, counted from 0.
  */
 export function hotendsOf(print: Json): HotendReading[] {
   const info = dig(print, "device", "nozzle", "info");
   if (!Array.isArray(info)) return [];
+  const exist = num(dig(print, "device", "nozzle", "exist"));
   const out: HotendReading[] = [];
   for (const entry of info) {
     if (!isObject(entry)) continue;
     const id = num(entry.id);
     if (id === null || !Number.isInteger(id) || id < 0 || out.some((h) => h.id === id)) continue;
+    const onRack = (id >> 4) === 1;
+    if (!onRack && id > 1) continue;
+    if (exist !== null && id < 31 && ((exist >> id) & 1) === 0) continue;
     const type = typeof entry.type === "string" && entry.type.trim() !== "" ? entry.type.trim() : null;
-    out.push({ id, diameter: sizeOf(entry.diameter), type, wear: num(entry.wear), mounted: id === 0 || id === 1 ? id : null });
+    const addr = num(entry.addr_id);
+    out.push({
+      id,
+      diameter: sizeOf(entry.diameter),
+      type,
+      wear: num(entry.wear),
+      mounted: onRack ? null : (id as 0 | 1),
+      ...(!onRack && addr !== null && addr >= 0 && addr < 16 ? { fromRack: addr + 1 } : {}),
+    });
   }
   return out.sort((a, b) => a.id - b.id);
 }

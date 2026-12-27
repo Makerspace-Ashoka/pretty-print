@@ -45,6 +45,8 @@ export type HotendReading = {
   /** Wear in percent, when reported. */
   wear?: number | null;
   mounted: 0 | 1 | null;
+  /** On a carriage: the rack slot (1–6) it was taken from, when the printer says. */
+  fromRack?: number;
 };
 
 export type ToolheadReading = {

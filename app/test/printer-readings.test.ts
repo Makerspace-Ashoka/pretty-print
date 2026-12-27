@@ -253,6 +253,30 @@ describe("hotendsOf", () => {
       { id: 18, diameter: null, type: null, wear: null, mounted: null },
     ]);
   });
+  it("leaves out a rack slot whose exist bit is clear: its hotend is on a carriage", () => {
+    // Rack 5 (0x14) went onto the right carriage: still listed, but its exist bit (20) is clear.
+    const exist = (1 << 0) | (1 << 1) | (1 << 16) | (1 << 17);
+    const print = {
+      device: {
+        nozzle: {
+          exist,
+          info: [
+            { id: 0, diameter: 0.4, type: "HS00", addr_id: 4 },
+            { id: 1, diameter: 0.4, type: "HS00" },
+            { id: 16, diameter: 0.2, type: "HS00" },
+            { id: 17, diameter: 0.6, type: "HS00" },
+            { id: 20, diameter: 0.4, type: "HS00" },
+          ],
+        },
+      },
+    };
+    expect(hotendsOf(print).map((h) => [h.id, h.mounted, h.fromRack ?? null])).toEqual([
+      [0, 0, 5],
+      [1, 1, null],
+      [16, null, null],
+      [17, null, null],
+    ]);
+  });
   it("is empty without a nozzle list", () => {
     expect(hotendsOf({ nozzle_diameter: "0.4" })).toEqual([]);
   });

@@ -270,11 +270,11 @@ const hotendWords = (h: Pick<HotendReading, "diameter" | "type">) => [h.diameter
  * plate is out of its reach.
  */
 export function hotendOptions(live: PrinterState | null | undefined, needs: PlateNeeds, feeds: number | null, choices: readonly Pick<NozzleChoice, "index" | "label">[]): HotendOption[] {
-  let rack = 0;
   return hotendsOf(live).map((h) => {
     const side = h.mounted ?? RACK_SIDE;
-    const name = h.mounted == null ? `Rack ${(rack += 1)}` : SIDE[h.mounted];
-    const label = `${name} · ${hotendWords(h)}`;
+    // Rack slots by the printer's own number (ids 0x10–0x15 are slots 1–6), so an empty one leaves a gap.
+    const name = h.mounted == null ? `Rack ${h.id >= 0x10 ? h.id - 0x0f : h.id}` : SIDE[h.mounted];
+    const label = `${name} · ${hotendWords(h)}${h.fromRack ? ` (from rack ${h.fromRack})` : ""}`;
     const blocked =
       sizeProblem(h, needs.size) ??
       (feeds != null && side !== feeds ? `Its spool feeds the ${SIDE[feeds]!.toLowerCase()} nozzle.` : null) ??

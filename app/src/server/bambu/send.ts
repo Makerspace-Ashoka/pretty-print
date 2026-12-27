@@ -34,9 +34,15 @@ export type PrintOptions = {
   amsTray: number | null;
   /**
    * A plate of several filaments: the tray of each, in slot order (null: the external spool). Used instead of
-   * `amsTray`. The hotend a filament was given is not sent: the print command's field for it is not known yet.
+   * `amsTray`.
    */
   trays?: Array<number | null>;
+  /**
+   * A printer with a nozzle rack (H2C): the nozzle each filament prints with, in the same order as the trays.
+   * 0 the right carriage, 1 the left, 0x10–0x15 rack slots 1–6. Sent as `nozzle_mapping`, the array Bambu Studio
+   * gets back from the printer's get_auto_nozzle_mapping (and changes by hand) and passes on with the print.
+   */
+  nozzles?: number[] | null;
   bedType: string;
   bedLevelling: boolean;
   flowCali: boolean;
@@ -164,6 +170,7 @@ export async function uploadAndPrint(link: PrinterLink, options: PrintOptions) {
       use_ams: map.useAms,
       ams_mapping: map.ams,
       ams_mapping2: map.ams2,
+      ...(options.nozzles?.length ? { nozzle_mapping: options.nozzles } : {}),
       cfg: "0",
     },
     15_000,

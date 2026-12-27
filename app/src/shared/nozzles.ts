@@ -1,5 +1,5 @@
 import type { PrinterView } from "./api";
-import type { AmsTray, PrinterState } from "./printer-state";
+import type { AmsTray, HotendReading, PrinterState } from "./printer-state";
 import { colourDistance, family, sameFamily } from "./tray-match";
 
 /*
@@ -336,3 +336,14 @@ export function filamentCapacity(printer: Look, live: PrinterState | null | unde
 export const nozzleWhere = (printer: Look, index: number, count: number) => called({ label: nozzleLabel(printer, index, count) });
 
 export const COLOUR_PAINT_OFF = "Needs a printer with an AMS or several toolheads.";
+
+/**
+ * On a printer with a nozzle rack (H2C): the nozzle each filament prints with, in slot order, for the print
+ * command's nozzle_mapping. The hotend picked for it in Send to print (a rack slot 0x10–0x15, or 0/1 for the
+ * one on a carriage), else the carriage it was sliced for. Null on any other printer, or when nothing is known.
+ */
+export function rackMapping(hotends: readonly HotendReading[] | undefined, filaments: ReadonlyArray<{ hotend?: number | null; extruder?: number | null }>, sides: ReadonlyArray<number | null>): number[] | null {
+  if (!hotends?.some((h) => h.mounted == null)) return null;
+  const known = new Set(hotends.map((h) => h.id));
+  return filaments.map((f, i) => (f.hotend != null && known.has(f.hotend) ? f.hotend : (sides[i] ?? f.extruder ?? 0)));
+}
