@@ -7,6 +7,7 @@ import { PixelIcon, type IconName } from "@client/ui/pixel/icons";
 import { Tabs } from "@client/ui/tabs";
 import { useToast } from "@client/ui/toast";
 import type { PrinterView } from "@shared/api";
+import { zUpDirection } from "@shared/machine-settings";
 import { nozzleCount, nozzleLabel } from "@shared/nozzles";
 import {
   EXTRUDE_MM,
@@ -96,6 +97,8 @@ function Panel({ printer }: { printer: PrinterView }) {
     return <IconButton icon={icon} kind="plain" label={`${words} ${step} mm${why ? `. ${why}` : ""}`} disabled={why !== null} onClick={() => void run(input)} />;
   };
 
+  const zUp = zUpDirection(printer.zMoves);
+  const zDown: Direction = zUp === 1 ? -1 : 1;
   const xyWhy = problem({ kind: "jog", axis: "x", step, dir: 1 }) ?? problem({ kind: "jog", axis: "y", step, dir: 1 });
   const extrudeWhy = problem({ kind: "extrude", dir: 1 });
   const homeWhy = controlProblem("home", printer);
@@ -153,12 +156,12 @@ function Panel({ printer }: { printer: PrinterView }) {
 
       <Group title="Move" aside={<Tabs size="s" label="Step" items={[...STEPS]} value={String(step) as "1" | "10"} onChange={(v) => setStep(Number(v) as JogStep)} />}>
         <div className="flex items-start justify-center gap-x-8">
-          <div role="group" aria-label="Toolhead" className="flex flex-col items-center gap-1.5">
+          <div role="group" aria-label="X / Y" className="flex flex-col items-center gap-1.5">
             <div className="grid grid-cols-3 gap-1.5">
               <span />
-              {jog("y", 1, "up", "Toolhead back")}
+              {jog("y", 1, "up", "Y+ (back)")}
               <span />
-              {jog("x", -1, "left", "Toolhead left")}
+              {jog("x", -1, "left", "X− (left)")}
               <Button
                 size="s"
                 disabled={homeWhy !== null}
@@ -170,20 +173,21 @@ function Panel({ printer }: { printer: PrinterView }) {
               >
                 Home
               </Button>
-              {jog("x", 1, "right", "Toolhead right")}
+              {jog("x", 1, "right", "X+ (right)")}
               <span />
-              {jog("y", -1, "down", "Toolhead forward")}
+              {jog("y", -1, "down", "Y− (front)")}
               <span />
             </div>
-            <span className="text-[0.74rem] font-semibold uppercase tracking-[0.06em] text-faint">Toolhead</span>
+            <span className="text-[0.74rem] font-semibold uppercase tracking-[0.06em] text-faint">X / Y</span>
           </div>
-          <div role="group" aria-label="Bed" className="flex flex-col items-center gap-1.5">
-            {jog("z", -1, "up", "Bed up")}
-            <span aria-hidden className="grid size-10 place-items-center">
-              <PixelIcon name="plate" size={18} className="text-faint" />
+          {/* Up is up for whatever moves in Z: the bed rising under the head, or the head climbing. */}
+          <div role="group" aria-label="Z axis" className="flex flex-col items-center gap-1.5">
+            {jog("z", zUp, "up", "Z up")}
+            <span aria-hidden className="grid size-10 place-items-center font-mono text-[0.95rem] font-semibold text-faint">
+              Z
             </span>
-            {jog("z", 1, "down", "Bed down")}
-            <span className="text-[0.74rem] font-semibold uppercase tracking-[0.06em] text-faint">Bed</span>
+            {jog("z", zDown, "down", "Z down")}
+            <span className="text-[0.74rem] font-semibold uppercase tracking-[0.06em] text-faint">Z axis</span>
           </div>
         </div>
         {!blocked && xyWhy && <Why>{xyWhy} Press Home in the middle.</Why>}
