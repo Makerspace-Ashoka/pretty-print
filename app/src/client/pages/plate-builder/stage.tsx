@@ -81,11 +81,14 @@ type Props = {
   onTurn: (copyId: string, rotation: Quat) => void;
   /** Make one copy bigger or smaller, along its own axes. */
   onScale: (copyId: string, scale: Vec3) => void;
-  onPaint: (partId: string, paint: SupportPaint) => void;
+  /** Supports painted on a part (for all its copies). Only needed where the paint tools are offered. */
+  onPaint?: (partId: string, paint: SupportPaint) => void;
   /** Colour painted on a part (for all its copies). */
   onColour?: (partId: string, colour: ColourPaint) => void;
   /** The right-click menu for these objects, or for the empty bed (null). */
   menuFor?: (ids: string[] | null) => MenuEntry[];
+  /** A short view (a box, not a page): the tool panels leave out their how-to lines so they fit. */
+  compact?: boolean;
 };
 
 /** The strips to draw stronger: those of the nozzles that alone can print the plate; all of them when no one nozzle can. */
@@ -95,7 +98,7 @@ export function hotZonesOf(reach: readonly number[] | null, bed: Pick<PrinterBed
 }
 
 /** The bed with everything on it. Hold an object and drag it; click one for more. */
-export function Stage({ bed, placed, trouble, advice, colour, stops = null, slotColours = [], slotStops = [], brush: colourBrush, nameOf, selected, onPick, tool, onTool, onMove, onTurn, onScale, onPaint, onColour, menuFor, tower }: Props) {
+export function Stage({ bed, placed, trouble, advice, colour, stops = null, slotColours = [], slotStops = [], brush: colourBrush, nameOf, selected, onPick, tool, onTool, onMove, onTurn, onScale, onPaint, onColour, menuFor, tower, compact = false }: Props) {
   // The tools work on one object at a time: the only one picked.
   const chosen = selected.size === 1 ? (placed.find((p) => selected.has(p.copy.id)) ?? null) : null;
   // Painting supports or colour: only that object, on its own, with nothing else to touch.
@@ -283,7 +286,7 @@ export function Stage({ bed, placed, trouble, advice, colour, stops = null, slot
               onTurn(id, rotation);
               onTool(null);
             }}
-            onPaint={(paint) => onPaint(partId, paint)}
+            onPaint={(paint) => onPaint?.(partId, paint)}
             onColour={(paint) => onColour?.(partId, paint)}
           />
         ))}
@@ -307,6 +310,7 @@ export function Stage({ bed, placed, trouble, advice, colour, stops = null, slot
 
       {tool === "turn" && chosen && (
         <TurnPanel
+          compact={compact}
           rotation={angle?.rotation ?? chosen.pose.rotation}
           pulled={angle?.degrees ?? null}
           onTurn={(rotation) => onTurn(chosen.copy.id, rotation)}
@@ -315,7 +319,7 @@ export function Stage({ bed, placed, trouble, advice, colour, stops = null, slot
       )}
 
       {tool === "scale" && chosen && (
-        <ScalePanel placed={chosen} live={liveScale} bed={bed} even={even} onEven={setEven} onScale={(scale) => onScale(chosen.copy.id, scale)} onDone={() => onTool(null)} />
+        <ScalePanel compact={compact} placed={chosen} live={liveScale} bed={bed} even={even} onEven={setEven} onScale={(scale) => onScale(chosen.copy.id, scale)} onDone={() => onTool(null)} />
       )}
 
       {isPaintTool(tool) && (
@@ -504,9 +508,9 @@ function PaintPanel({
   );
 }
 
-/** The bed's corner panel: in the top-left, or a strip along the bottom on a phone. */
+/** The bed's corner panel: in the top-left, or a strip along the bottom on a phone. A short view scrolls it rather than cut it off. */
 const CORNER =
-  "px px-card px-rise absolute top-3 left-3 z-20 flex w-[15rem] flex-col gap-3 p-3 [--px-c:var(--color-text)] [--px-dc:var(--color-text)] max-sm:inset-x-2 max-sm:top-auto max-sm:bottom-2 max-sm:w-auto max-sm:gap-2 max-sm:p-2";
+  "px px-card px-rise absolute top-3 left-3 z-20 flex max-h-[calc(100%-1.5rem)] w-[15rem] flex-col gap-3 overflow-y-auto overscroll-contain p-3 [--px-c:var(--color-text)] [--px-dc:var(--color-text)] max-sm:inset-x-2 max-sm:top-auto max-sm:bottom-2 max-sm:w-auto max-sm:gap-2 max-sm:p-2";
 
 /** A number to two places, without trailing zeros. */
 const short = (n: number) => String(Math.round(n * 100) / 100);
@@ -606,7 +610,7 @@ const AXES = [
  * Rotate, in the bed's corner: the turn as three angles to type, a quarter
  * turn either way, and back to how it came. The rings still work alongside.
  */
-function TurnPanel({ rotation, pulled, onTurn, onDone }: { rotation: Quat; pulled: number | null; onTurn: (rotation: Quat) => void; onDone: () => void }) {
+function TurnPanel({ rotation, pulled, onTurn, onDone, compact }: { rotation: Quat; pulled: number | null; onTurn: (rotation: Quat) => void; onDone: () => void; compact: boolean }) {
   const angles = quatToEulerDeg(rotation);
   const set = (axis: number, deg: number) => {
     const next = [...angles] as [number, number, number];
@@ -637,7 +641,7 @@ function TurnPanel({ rotation, pulled, onTurn, onDone }: { rotation: Quat; pulle
           Reset
         </Chip>
       </Chips>
-      <p className="text-[0.76rem] text-quiet max-sm:hidden">Or pull a ring. It stops every 15°; hold Shift for any angle.</p>
+      <p className={`text-[0.76rem] text-quiet max-sm:hidden ${compact ? "hidden" : ""}`}>Or pull a ring. It stops every 15°; hold Shift for any angle.</p>
       <Button size="s" onClick={onDone}>
         Done
       </Button>
@@ -663,6 +667,7 @@ function ScalePanel({
   onEven,
   onScale,
   onDone,
+  compact,
 }: {
   placed: Placed;
   /** The size while a handle is pulled. */
@@ -672,6 +677,7 @@ function ScalePanel({
   onEven: (even: boolean) => void;
   onScale: (scale: Vec3) => void;
   onDone: () => void;
+  compact: boolean;
 }) {
   const scale = live ?? placed.pose.scale ?? ([1, 1, 1] as Vec3);
   const raw = placed.model.bounds.size;
@@ -721,11 +727,12 @@ function ScalePanel({
         </div>
       )}
 
-      <p className="text-[0.76rem] text-quiet max-sm:hidden">
+      <p className={`text-[0.76rem] text-quiet max-sm:hidden ${compact ? "hidden" : ""}`}>
         Or pull a handle: white sizes every side. Steps of 5%; hold Shift for 1%.
       </p>
 
-      <p className="tnum text-[0.76rem] text-quiet">
+      {/* Compact: the box says the size on the bed beside the file's name. */}
+      <p className={`tnum text-[0.76rem] text-quiet ${compact ? "hidden" : ""}`}>
         On the bed: {Math.round(onBed[0])} × {Math.round(onBed[1])} × {Math.round(onBed[2])} mm
       </p>
 

@@ -1,7 +1,9 @@
-import { TESTS, defaultRange, rangeProblem, valueCount, type CalibrationInput, type CalibrationStatus, type CalibrationTest, type CalibrationView, type Range } from "@shared/calibration";
+import { TESTS, defaultRange, rangeProblem, valueCount, type CalibrationInput, type CalibrationStatus, type CalibrationTest, type CalibrationView, type OwnModel, type Range } from "@shared/calibration";
 import { hexOfColourId } from "@shared/profile-colours";
 import type { ProfileView, TrayView } from "@shared/profiles";
 import { colourDistance, family } from "@shared/tray-match";
+
+import type { Trouble } from "../plate-builder/layout";
 
 /*
  * The calibration box's choices, worked out without React: which loaded spool
@@ -81,6 +83,8 @@ export function calibrationInput(c: {
   nozzle?: string | null;
   bedLevelling?: boolean;
   timelapse?: boolean;
+  /** "own-model": the upload and how it stands on the bed. Left out for every other test. */
+  model?: OwnModel | null;
 }): CalibrationInput {
   return {
     test: c.test,
@@ -92,7 +96,35 @@ export function calibrationInput(c: {
     nozzle: c.nozzle ?? null,
     ...(c.bedLevelling === undefined ? {} : { bedLevelling: c.bedLevelling }),
     ...(c.timelapse === undefined ? {} : { timelapse: c.timelapse }),
+    ...(c.test === "own-model" ? { model: c.model ? { upload: c.model.upload, name: c.model.name, matrix: [...c.model.matrix] } : null } : {}),
   };
+}
+
+/** Where an uploaded model stands on the bed, as the 3D view reports it. */
+export type OwnPlacement = {
+  /** The upload it is for. */
+  upload: string;
+  /** matrixOf(placed.transform): the raw mesh onto the plate, for the slicer. */
+  matrix: number[];
+  /** What stops it printing there, if anything. */
+  trouble: Trouble | null;
+  /** The nozzles that reach all of it (plateReach); null when any can. */
+  reach: number[] | null;
+  /** Its size on the bed, mm. */
+  size: readonly number[];
+};
+
+/** The model to send for "own-model": once it is up, placed, and fits. */
+export function ownModelOf(upload: { id: string; name: string } | null, placement: OwnPlacement | null): OwnModel | null {
+  if (!upload || !placement || placement.upload !== upload.id || placement.trouble) return null;
+  return { upload: upload.id, name: upload.name, matrix: placement.matrix };
+}
+
+/** Why an uploaded model can't print where it stands, in one line; null when it can. */
+export function fitWords(trouble: Trouble | null, printer: string): string | null {
+  if (trouble === "tall") return `Too tall for the ${printer}. Lay it on another face or scale it down.`;
+  if (trouble === "off") return "It doesn't fit on the bed there. Move it, turn it or scale it down.";
+  return null;
 }
 
 /** Still on its way: the list looks again every few seconds while one is. */

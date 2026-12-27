@@ -5,7 +5,7 @@ import { z } from "zod";
 import { db } from "@server/db";
 import { printers, type Printer } from "@server/db/schema";
 import { calibrationProgress, listCalibrations, saveCalibrationResult, startCalibration } from "@server/calibration";
-import { adminOnly, body, notFound, uuidParam, viewer } from "@server/http";
+import { HttpError, adminOnly, body, notFound, uuidParam, viewer } from "@server/http";
 import { normaliseCode } from "@server/ids";
 import { CALIBRATION_TESTS, type CalibrationInput, type CalibrationResultInput } from "@shared/calibration";
 
@@ -23,6 +23,11 @@ const StartInput = z
     nozzle: z.string().regex(/^\d{1,2}(\.\d{1,3})?$/).nullable().optional(),
     bedLevelling: z.boolean().optional(),
     timelapse: z.boolean().optional(),
+    model: z
+      .object({ upload: z.string().uuid(), name: z.string().min(1).max(200), matrix: z.array(z.number().finite()).length(16) })
+      .strict()
+      .nullable()
+      .optional(),
   })
   .strict() satisfies z.ZodType<CalibrationInput, unknown>;
 
@@ -48,6 +53,8 @@ export const calibrationRoutes = new Hono()
     const printer = await printerOf(c);
     const user = await viewer(c);
     const input = await body(c, StartInput);
+    if (input.test === "own-model" && !input.model) throw new HttpError(400, "Choose a model to print.");
+    if (input.test !== "own-model" && input.model) throw new HttpError(400, "Only the upload a model test takes a model.");
     return c.json(await startCalibration(printer, user, input), 202);
   })
 

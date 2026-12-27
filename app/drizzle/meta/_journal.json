@@ -218,6 +218,13 @@
       "when": 1798369773682,
       "tag": "0030_printer_machine_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798374230849,
+      "tag": "0031_parallel_rage",
+      "breakpoints": true
     }
   ]
 }

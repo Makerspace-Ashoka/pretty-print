@@ -196,3 +196,12 @@ export function savePicture(name: string, bytes: Uint8Array): string {
   fs.writeFileSync(dataPath(relPath), bytes, { flag: "wx" });
   return relPath;
 }
+
+/** An upload's stored path ("models/<id>.stl" or ".3mf"), whichever kind of file it is. Null if there is none. */
+export function uploadPathOf(id: string): string | null {
+  for (const format of ["stl", "3mf"]) {
+    const rel = `${MODELS_PREFIX}${id}.${format}`;
+    if (fs.existsSync(dataPath(rel))) return rel;
+  }
+  return null;
+}

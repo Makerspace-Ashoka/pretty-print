@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { usePrintOptions } from "@client/lib/api";
 import { useCalibrations, useSaveCalibrationResult, useStartCalibration } from "@client/lib/calibration";
@@ -20,8 +20,9 @@ import type { PrinterProfiles, ProfileView } from "@shared/profiles";
 
 import { SendOptionsDialog, type SendFor } from "../plate/send";
 import { nozzleSizesOf } from "../plate-builder/choices";
-import { FIRST_TEST, LIVE_RUN, calibrationInput, chosenWords, defaultTray, parseRange, rangeText, runAction, stepWords, type RangeText } from "./calibrate-logic";
+import { FIRST_TEST, LIVE_RUN, calibrationInput, chosenWords, defaultTray, ownModelOf, parseRange, rangeText, runAction, stepWords, type OwnPlacement, type RangeText } from "./calibrate-logic";
 import { profileColourLook } from "./colours";
+import { OwnModelPick, useOwnUpload } from "./own-model";
 import { UploadBar, uploadOf, type Upload } from "../printers/upload";
 
 /** Where the box was opened from: the section's button (no profile) or a profile's menu. */
@@ -39,9 +40,9 @@ const GroupLabel = ({ id, children, aside }: { id: string; children: ReactNode; 
   </div>
 );
 
-/** A test print's model, drawn small; drawn once from the slicers' own files into public/test-prints. */
+/** A test print's model, drawn small; drawn once from the slicers' own files into public/test-prints. An uploaded model has no drawing: a plain cube stands in. */
 const TestPicture = ({ test, size }: { test: CalibrationTest; size: number }) =>
-  TESTS[test].kind === "print" ? <PartThumb part={{ id: test, title: TESTS[test].name, pictureUrl: `/test-prints/${test}.png`, colourHex: null }} size={size} tip={false} /> : null;
+  TESTS[test].kind === "print" ? <PartThumb part={{ id: test, title: TESTS[test].name, pictureUrl: test === "own-model" ? null : `/test-prints/${test}.png`, colourHex: null }} size={size} tip={false} /> : null;
 
 /** A refusal or a failure, said in the box itself. */
 const Problem = ({ children }: { children: ReactNode }) => (
@@ -67,16 +68,19 @@ export function CalibrateDialog({ printer, data, target, onClose }: { printer: P
   const open = Boolean(target);
   const runs = useCalibrations(printer.code, open);
   const [tab, setTab] = useState<Tab>("run");
+  // Wider while an uploaded model stands on its bed, so the 3D view has room.
+  const [wide, setWide] = useState(false);
   // Kept while the box slides away, so it doesn't empty as it goes; each opening starts on a new test.
   const [shown, setShown] = useState(target);
   if (target && target !== shown) {
     setShown(target);
     setTab("run");
+    setWide(false);
   }
   const live = (runs.data ?? []).filter((r) => LIVE_RUN.has(r.status)).length;
 
   return (
-    <Dialog open={open} onClose={onClose} top width="40rem" title="Calibrate">
+    <Dialog open={open} onClose={onClose} top width={wide && tab === "run" ? "48rem" : "40rem"} title="Calibrate">
       <div className="flex flex-col gap-4">
         <Tabs
           size="s"
@@ -91,7 +95,7 @@ export function CalibrateDialog({ printer, data, target, onClose }: { printer: P
         {shown && (
           // The new test stays mounted behind the runs tab, so a look at the runs doesn't lose what was typed.
           <div hidden={tab !== "run"}>
-            <NewTest key={shown.opened} printer={printer} data={data} from={shown.profileId} onSent={() => setTab("runs")} onClose={onClose} />
+            <NewTest key={shown.opened} printer={printer} data={data} from={shown.profileId} onSent={() => setTab("runs")} onClose={onClose} onWide={setWide} />
           </div>
         )}
         {shown && tab === "runs" && <RecentRuns printer={printer} data={data} runs={runs} />}
@@ -102,7 +106,22 @@ export function CalibrateDialog({ printer, data, target, onClose }: { printer: P
 
 /* ---------- a new test ---------- */
 
-function NewTest({ printer, data, from, onSent, onClose }: { printer: PrinterView; data: PrinterProfiles; from: string | null; onSent: () => void; onClose: () => void }) {
+function NewTest({
+  printer,
+  data,
+  from,
+  onSent,
+  onClose,
+  onWide,
+}: {
+  printer: PrinterView;
+  data: PrinterProfiles;
+  from: string | null;
+  onSent: () => void;
+  onClose: () => void;
+  /** An uploaded model is on the bed: the box can be wider. */
+  onWide: (wide: boolean) => void;
+}) {
   const start = useStartCalibration(printer.code);
   const tests = testsFor(printer.engine, printer.model);
   const profiles = data.filaments;
@@ -137,14 +156,25 @@ function NewTest({ printer, data, from, onSent, onClose }: { printer: PrinterVie
   const asks = printer.link === "bambu" || hasNozzleChoice(printer, printer.live) || isToolchanger(printer, printer.live);
   const [asking, setAsking] = useState(false);
 
+  // "Upload a model": the file, kept should another test be picked for a moment, and where it stands on the bed.
+  const ownTest = test === "own-model";
+  const own = useOwnUpload();
+  const [placement, setPlacement] = useState<OwnPlacement | null>(null);
+  const upload = ownTest ? (own.file?.upload ?? null) : null;
+  const model = ownModelOf(upload, placement);
+  // Nothing to send until a model is up and fits.
+  const waiting = ownTest && !model;
+  const wide = Boolean(upload);
+  useEffect(() => onWide(wide), [wide, onWide]);
+
   const pickProfile = (id: string) => {
     setProfileId(id);
     setColourId(null);
     start.reset();
   };
   const go = (where: { tray: number | null; extruder: number | null; bedLevelling?: boolean; timelapse?: boolean }) => {
-    if (!profile || problem || start.isPending) return;
-    start.mutate(calibrationInput({ test, profileId: profile.id, colourId, range, nozzle: size, ...where }), {
+    if (!profile || problem || waiting || start.isPending) return;
+    start.mutate(calibrationInput({ test, profileId: profile.id, colourId, range, nozzle: size, model, ...where }), {
       onSuccess: () => {
         setAsking(false);
         onSent();
@@ -152,7 +182,7 @@ function NewTest({ printer, data, from, onSent, onClose }: { printer: PrinterVie
     });
   };
   const send = () => {
-    if (!profile || problem) return;
+    if (!profile || problem || waiting) return;
     if (!asks) return go({ tray: null, extruder: null });
     start.reset();
     setAsking(true);
@@ -160,12 +190,13 @@ function NewTest({ printer, data, from, onSent, onClose }: { printer: PrinterVie
   const colour = profile?.colours.find((c) => c.id === colourId);
   const look = colour ? profileColourLook(colour) : null;
   const sendPlate: SendFor | null = profile && {
-    what: spec.name,
+    what: model ? model.name : spec.name,
     filament: profile.filamentType ?? "PLA",
     colourName: look?.name ?? profile.name,
     colourHex: look?.hex ?? "#ffffff",
     nozzle: size,
-    pictureUrl: spec.kind === "print" ? `/test-prints/${spec.id}.png` : null,
+    pictureUrl: spec.kind === "print" && !ownTest ? `/test-prints/${spec.id}.png` : null,
+    ...(model && placement ? { reach: placement.reach } : {}),
     filaments: [{ material: profile.filamentType ?? "PLA", colourName: look?.name ?? profile.name, colourHex: look?.hex ?? "#ffffff", profile: profile.name, spoolColourId: null, tray, extruder: null }],
   };
 
@@ -212,6 +243,17 @@ function NewTest({ printer, data, from, onSent, onClose }: { printer: PrinterVie
           options={tests.map((t) => ({ value: t.id, label: t.name, hint: t.short, lead: <TestPicture test={t.id} size={40} />, group: t.kind === "print" ? "Test prints" : "Calibration" }))}
           hint={spec.blurb}
         />
+        {ownTest && (
+          <OwnModelPick
+            own={own}
+            bed={option?.bed ?? null}
+            printerName={printer.name}
+            colour={look?.hex ?? "#ffffff"}
+            placement={placement}
+            onPlace={setPlacement}
+            paused={asking}
+          />
+        )}
         {spec.range && (
           <div className="flex flex-col gap-1.5">
             <div className={`grid gap-2.5 ${spec.range.step ? "grid-cols-3" : "grid-cols-2"}`}>
@@ -259,7 +301,7 @@ function NewTest({ printer, data, from, onSent, onClose }: { printer: PrinterVie
         <Button onClick={onClose} disabled={start.isPending}>
           Cancel
         </Button>
-        <Button type="submit" kind="main" icon="send" disabled={!profile || Boolean(problem)} busy={start.isPending && "Sending"}>
+        <Button type="submit" kind="main" icon="send" disabled={!profile || Boolean(problem) || waiting} busy={start.isPending && "Sending"}>
           Slice and send
         </Button>
       </div>
@@ -356,7 +398,7 @@ function RunRow({ code, run, data, upload }: { code: string; run: CalibrationVie
         <Swatch hex={swatch} size={18} className="mt-0.5" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-semibold">{spec.name}</span>
+            <span className="min-w-0 truncate font-semibold">{run.test === "own-model" ? (run.modelName ?? spec.name) : spec.name}</span>
             <Badge size="s" tone={status.tone} icon={status.icon} live={LIVE_RUN.has(run.status)}>
               {status.label}
             </Badge>
@@ -437,7 +479,7 @@ function ValueList({ run }: { run: CalibrationView }) {
   return (
     <div className="flex flex-col gap-2.5 border-t-2 border-dashed border-rule pt-2.5">
       <div className="flex items-start gap-3">
-        <TestPicture test={run.test} size={88} />
+        {run.test !== "own-model" && <TestPicture test={run.test} size={88} />}
         <p className="m-0 text-[0.86rem] leading-snug text-quiet">{TESTS[run.test].lookFor}</p>
       </div>
       {run.values.length > 0 && (

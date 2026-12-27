@@ -31,6 +31,7 @@ export const CALIBRATION_TESTS = [
   "print-tolerance",
   "print-calicat",
   "print-bunny",
+  "own-model",
 ] as const;
 export type CalibrationTest = (typeof CALIBRATION_TESTS)[number];
 
@@ -293,6 +294,19 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
     saves: null,
     sliced: true,
   },
+  // Not one the slicers ship: a model uploaded in the box, turned there, and sliced as a one-object plate. It is never a plate.
+  "own-model": {
+    id: "own-model",
+    short: "An STL or 3MF of your own",
+    kind: "print",
+    name: "Upload a model",
+    blurb: "Printed as it is with this profile, the way you lay it on the bed. It is not kept as a plate.",
+    lookFor: "Look it over for whatever you printed it to check.",
+    reach: "all",
+    range: null,
+    saves: null,
+    sliced: true,
+  },
 };
 
 /** What the printer shows and reports as a calibration print's job name; the history finds the run under it. */
@@ -398,7 +412,16 @@ export type CalibrationInput = {
   bedLevelling?: boolean;
   /** Bambu: record a timelapse (off when missing). */
   timelapse?: boolean;
+  /** "own-model" only (and required for it): the upload and how it sits on the bed. */
+  model?: OwnModel | null;
 };
+
+/**
+ * An uploaded model for the "own-model" test: the id POST /api/uploads gave, its file name, and its
+ * placement on the bed as one 4×4 column-major matrix (matrixOf(placed.transform) in @shared/geometry/placement),
+ * which goes to the slicer as a plate object's transform.
+ */
+export type OwnModel = { upload: string; name: string; matrix: number[] };
 
 /** One value the print holds, bottom to top (or block by block), as the result picker lists it. */
 export type CalibrationValue = {
@@ -427,6 +450,8 @@ export type CalibrationView = {
   error: string | null;
   /** The value saved to the profile, once saved. */
   chosen: number | null;
+  /** "own-model": the uploaded file's name; null for every other test. */
+  modelName: string | null;
   createdBy: string;
   createdAt: string;
 };
@@ -439,7 +464,7 @@ export type CalibrationResultInput = { index: number };
 // ---------------------------------------------------------------------------
 
 export type SlicerCalibrateRequest = {
-  test: Exclude<CalibrationTest, "bambu-auto-pa">;
+  test: Exclude<CalibrationTest, "bambu-auto-pa" | "own-model">;
   range: Range | null;
   machine: string;
   /** The printer's own machine-setting changes, merged over the machine preset. */

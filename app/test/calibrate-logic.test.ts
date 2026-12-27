@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { anyLive, calibrationInput, chosenWords, defaultTray, parseRange, rangeText, runAction, stepWords, trayBlock } from "../src/client/pages/printer/calibrate-logic";
+import { anyLive, calibrationInput, chosenWords, defaultTray, fitWords, ownModelOf, parseRange, rangeText, runAction, stepWords, trayBlock } from "../src/client/pages/printer/calibrate-logic";
 import type { TrayView } from "../src/shared/profiles";
 
 const tray = (n: number, type: string | null, colourHex: string | null, match: TrayView["match"] = null, extruder: number | null = null): TrayView => ({
@@ -59,6 +59,28 @@ describe("range", () => {
   it("sends only the input's own fields", () => {
     const extra = { test: "vfa" as const, profileId: "p", colourId: null, range: null, tray: 2, extruder: null, secret: "x" };
     expect(Object.keys(calibrationInput(extra)).sort()).toEqual(["colourId", "extruder", "nozzle", "profileId", "range", "test", "tray"]);
+  });
+  it("sends an uploaded model only with its own test", () => {
+    const model = { upload: "u1", name: "hook.stl", matrix: Array.from({ length: 16 }, (_, i) => i) };
+    const base = { profileId: "p", colourId: null, range: null, tray: null, extruder: null, model };
+    expect(calibrationInput({ ...base, test: "own-model" }).model).toEqual(model);
+    expect(calibrationInput({ ...base, test: "own-model", model: null }).model).toBeNull();
+    expect("model" in calibrationInput({ ...base, test: "print-benchy" })).toBe(false);
+  });
+});
+
+describe("own model", () => {
+  const placement = { upload: "u1", matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 90, 80, 0, 1], trouble: null, reach: null, size: [20, 20, 30] };
+  it("is ready once it is up, placed and fits", () => {
+    expect(ownModelOf({ id: "u1", name: "hook.stl" }, placement)).toEqual({ upload: "u1", name: "hook.stl", matrix: placement.matrix });
+    expect(ownModelOf(null, placement)).toBeNull();
+    expect(ownModelOf({ id: "u2", name: "other.stl" }, placement)).toBeNull();
+    expect(ownModelOf({ id: "u1", name: "hook.stl" }, { ...placement, trouble: "tall" })).toBeNull();
+  });
+  it("says why it can't print where it is", () => {
+    expect(fitWords("tall", "P2S")).toMatch(/Too tall for the P2S/);
+    expect(fitWords("off", "P2S")).toMatch(/doesn't fit/);
+    expect(fitWords(null, "P2S")).toBeNull();
   });
 });
 

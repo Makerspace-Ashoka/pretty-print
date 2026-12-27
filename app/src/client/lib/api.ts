@@ -468,6 +468,8 @@ export const reusePart = (partId: string, signal?: AbortSignal) => request<Uploa
 
 /** The uploaded file itself, before it is part of a job. */
 export const uploadUrl = (uploadId: string) => `/api/uploads/${uploadId}`;
+/** An upload as the slicer reads it (binary STL): what to place on a bed, as a part's meshUrl is. */
+export const uploadMeshUrl = (uploadId: string) => `/api/uploads/${uploadId}/mesh`;
 
 /** A part's separate pieces (bodies). They never change for a file, so ask once. */
 export const piecesQuery = (partId: string) => ({

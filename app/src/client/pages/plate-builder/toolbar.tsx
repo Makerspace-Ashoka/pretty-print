@@ -23,7 +23,7 @@ const ON = "bg-flame-wash shadow-[inset_0_-3px_0_var(--color-flame)]";
 const OFF = "cursor-not-allowed text-faint opacity-45";
 
 /** One button of the bar. `why` is set while it can't be used, and shows as its tooltip. */
-function BarButton({
+export function BarButton({
   icon,
   label,
   keys,

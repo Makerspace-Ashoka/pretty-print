@@ -21,9 +21,10 @@ import { HttpError, notFound } from "@server/http";
 import { linkKindOf } from "@server/links/config";
 import { profilesOf, type ColourRow, type ProfileRow } from "@server/profiles";
 import { done as profilesChanged } from "@server/routes/profiles";
+import { ownModelRequest } from "@server/calibration-request";
 import { printerCanTake, sendGcode } from "@server/send-plate";
-import { SlicerError, calibrateSlice, catalogue, resolveStock, sliceProgress, type SliceProgress } from "@server/slicer";
-import { dataPath, removeStored } from "@server/storage";
+import { SlicerError, calibrateSlice, catalogue, resolveStock, slicePlate, sliceProgress, type SliceProgress } from "@server/slicer";
+import { dataPath, removeStored, uploadPathOf } from "@server/storage";
 import type { PrinterEngine } from "@shared/api";
 import {
   TESTS,
@@ -35,6 +36,7 @@ import {
   type CalibrationTest,
   type CalibrationValue,
   type CalibrationView,
+  type OwnModel,
   type Range,
   type SlicerCalibrateRequest,
   type TestSpec,
@@ -102,6 +104,7 @@ async function loadViews(printer: Printer, where: SQL, limit: number): Promise<C
       status: r.run.status as CalibrationStatus,
       error: r.run.error,
       chosen: r.run.chosen,
+      modelName: r.run.modelName,
       createdBy: r.userName,
       createdAt: r.run.createdAt.toISOString(),
     }),
@@ -141,6 +144,8 @@ type Context = {
   nozzle: string | null;
   bedLevelling: boolean;
   timelapse: boolean;
+  /** "own-model": the upload, checked to exist, and where it sits. */
+  model: (OwnModel & { file: string }) | null;
 };
 
 /**
@@ -162,6 +167,16 @@ export async function startCalibration(printer: Printer, user: User, input: Cali
 
   if (spec.id === "bambu-auto-pa" && !supportsAutoPa(printer.model)) {
     throw new HttpError(501, `The ${printer.name} runs this test from a file Pretty Print can't build yet. Use the pressure advance pattern instead.`);
+  }
+  // An own model: the upload must be on the models volume.
+  let model: Context["model"] = null;
+  if (spec.id === "own-model") {
+    if (!input.model) throw new HttpError(400, "Choose a model to print.");
+    const file = uploadPathOf(input.model.upload);
+    if (!file) throw new HttpError(400, "That model is no longer there. Upload it again.");
+    model = { ...input.model, file };
+  } else if (input.model) {
+    throw new HttpError(400, "Only the upload a model test takes a model.");
   }
   const link = printerCanTake(printer, { calibration: true });
   const nozzle = await nozzleSizeFor(printer, input.nozzle);
@@ -191,7 +206,7 @@ export async function startCalibration(printer: Printer, user: User, input: Cali
   try {
     [run] = (await db
       .insert(calibrations)
-      .values({ printerId: printer.id, profileId: profile.id, colourId: colour?.id ?? null, test: spec.id, range, status: spec.sliced ? "slicing" : "sending", createdBy: user.id })
+      .values({ printerId: printer.id, profileId: profile.id, colourId: colour?.id ?? null, test: spec.id, range, status: spec.sliced ? "slicing" : "sending", modelName: model?.name ?? null, createdBy: user.id })
       .returning()) as [Row];
   } catch (error) {
     // The one-at-a-time index: another run on this printer is still being made.
@@ -200,7 +215,7 @@ export async function startCalibration(printer: Printer, user: User, input: Cali
     throw error;
   }
   changed();
-  void makeAndSend({ run, printer, spec, profile, colour, tray, extruder, nozzle, bedLevelling: input.bedLevelling ?? true, timelapse: input.timelapse ?? false });
+  void makeAndSend({ run, printer, spec, profile, colour, tray, extruder, nozzle, bedLevelling: input.bedLevelling ?? true, timelapse: input.timelapse ?? false, model });
   return getCalibration(printer, run.id);
 }
 
@@ -272,22 +287,27 @@ async function makeAndSend(ctx: Context) {
     }
     // Mixed sizes on the printer (and a size from an H2C's rack on its right nozzle): the slicer is told each one.
     const nozzles = slicedSizes(printer.link === "bambu" ? getLink(printer.id)?.state : undefined, nozzle, extruder);
-    const request: SlicerCalibrateRequest = {
-      test: spec.id as SlicerCalibrateRequest["test"],
-      range: run.range,
+    const output0 = `plates/calib-${randomUUID()}.3mf`;
+    const common = {
       machine,
       machineOverrides: printer.machineOverrides,
       engine: engineOf(printer),
       process,
-      filament: profile.base,
       filamentOverrides: settingsOf(profile, colour),
       extruder,
       ...(nozzles ? { nozzles } : {}),
       bedType: bedTypeOf(printer.bedType),
-      output: `plates/calib-${randomUUID()}.3mf`,
+      output: output0,
       job: jobOf(run.id),
     };
-    const result = await calibrateSlice(request);
+    let result: { output: string; grams: number; values?: unknown };
+    if (spec.id === "own-model") {
+      if (!ctx.model) throw new SlicerError("There is no model to print.");
+      result = await slicePlate(ownModelRequest(ctx.model, profile.base, common));
+    } else {
+      const request: SlicerCalibrateRequest = { test: spec.id as SlicerCalibrateRequest["test"], range: run.range, filament: profile.base, ...common };
+      result = await calibrateSlice(request);
+    }
     output = result.output;
     const values = cleanValues(result.values);
     // A test print holds no values: it is only looked over.

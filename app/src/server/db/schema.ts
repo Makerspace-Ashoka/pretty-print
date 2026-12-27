@@ -486,6 +486,8 @@ export const calibrations = pgTable(
     outputPath: text("output_path"),
     /** What the slicer said it weighs, once sliced: the history's estimate for it. */
     grams: real("grams"),
+    /** "own-model": the uploaded file's name. */
+    modelName: text("model_name"),
     createdBy: uuid("created_by")
       .notNull()
       .references(() => users.id),
