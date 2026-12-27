@@ -19,6 +19,16 @@ export type RunFilament = {
   grams: number | null;
 };
 
+/**
+ * The weight to show for a run: what it used when known, else the slicer's estimate.
+ * A cancelled run shows none unless it says what it used, since it stopped short of the estimate.
+ */
+export function shownGrams(run: { status: RunStatus; gramsUsed: number | null; gramsEstimated: number | null }): { grams: number; estimated: boolean } | null {
+  if (run.gramsUsed != null) return { grams: run.gramsUsed, estimated: false };
+  if (run.gramsEstimated == null || run.status === "cancelled") return null;
+  return { grams: run.gramsEstimated, estimated: true };
+}
+
 /** A problem the printer reported during a run, and when it first said so. */
 export type RunAlert = { code: string; words: string; at: string };
 

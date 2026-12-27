@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 
 import { formatGrams, relativeTime } from "@shared/format";
-import type { RunFilament, RunView } from "@shared/history";
+import { shownGrams, type RunFilament, type RunView } from "@shared/history";
 import { Badge, IdChip } from "@client/ui/badge";
 import { Creature } from "@client/ui/creature";
 import type { Column } from "@client/ui/data-table";
@@ -33,9 +33,10 @@ export function Filaments({ filaments }: { filaments: RunFilament[] }) {
 }
 
 export function Grams({ run }: { run: RunView }) {
-  if (run.gramsUsed != null) return <span>{formatGrams(run.gramsUsed)}</span>;
-  if (run.gramsEstimated != null) return <span className="text-faint" title="What the slicer expected">~{formatGrams(run.gramsEstimated)}</span>;
-  return <span className="text-faint">—</span>;
+  const shown = shownGrams(run);
+  if (!shown) return <span className="text-faint">—</span>;
+  if (!shown.estimated) return <span>{formatGrams(shown.grams)}</span>;
+  return <span className="text-faint" title="What the slicer expected">~{formatGrams(shown.grams)}</span>;
 }
 
 /** A red warning when the printer reported a problem during the run (an AI pause, filament run out…); its words on hover. */

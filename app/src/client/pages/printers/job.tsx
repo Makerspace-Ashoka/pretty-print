@@ -14,6 +14,7 @@ import { PercentBar } from "@client/ui/progress";
 import { Swatch } from "@client/ui/select";
 import type { OutsideRunView, PrinterJobView, PrinterView } from "@shared/api";
 import { formatDuration, formatGrams } from "@shared/format";
+import { shownGrams } from "@shared/history";
 
 import { PrinterControls } from "./controls";
 import { Temperatures } from "./temps";
@@ -73,7 +74,7 @@ function Stats({ job, extra }: { job: PrinterJobView; extra?: string[] }) {
   return (
     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[0.86rem] text-quiet">
       <FilamentChips filaments={job.filaments} />
-      {job.grams != null && <span className="font-mono">{formatGrams(job.grams)}</span>}
+      {job.grams != null && job.ended !== "cancelled" && <span className="font-mono">{formatGrams(job.grams)}</span>}
       <span>
         {job.objectCount} {job.objectCount === 1 ? "object" : "objects"}
       </span>
@@ -244,7 +245,7 @@ function OutsidePicture({ run }: { run: OutsideRunView }) {
 function OutsideLast({ run }: { run: OutsideRunView }) {
   const end = ENDED[run.ended];
   const done = run.ended === "printed";
-  const grams = run.gramsUsed ?? run.gramsEstimated;
+  const grams = shownGrams({ status: run.ended, gramsUsed: run.gramsUsed, gramsEstimated: run.gramsEstimated });
   const took = run.endedAt ? (Date.parse(run.endedAt) - Date.parse(run.startedAt)) / 1000 : null;
   return (
     <section aria-label="Last print" className="border-t border-rule pt-4">
@@ -270,10 +271,10 @@ function OutsideLast({ run }: { run: OutsideRunView }) {
                 {f.type ?? "Filament"}
               </span>
             ))}
-            {grams != null && (
-              <span className="font-mono" title={run.gramsUsed == null ? "The slicer's estimate" : undefined}>
-                {run.gramsUsed == null ? "~" : ""}
-                {formatGrams(grams)}
+            {grams && (
+              <span className="font-mono" title={grams.estimated ? "The slicer's estimate" : undefined}>
+                {grams.estimated ? "~" : ""}
+                {formatGrams(grams.grams)}
               </span>
             )}
             {run.endedAt && when(run.endedAt) && (
