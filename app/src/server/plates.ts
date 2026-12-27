@@ -312,6 +312,103 @@ export async function doneAsExtras<P extends NewPlateInput["parts"][number]>(tx:
   return parts.map((p) => (isDone.has(p.partId) && extrasOf(p) < p.matrices.length ? { ...p, extras: p.matrices.length } : p));
 }
 
+/**
+ * Extra copies that should be the job's own: a part cannot have a reprint while one of its own copies still
+ * waits. Each part's extras become own copies while `free` has some left, across plates in order. `free` is
+ * how many of each part's copies wait beyond what the plates already ask for as their own. Pure.
+ */
+export function promoteExtras<P extends NewPlateInput["parts"][number]>(list: ReadonlyArray<readonly P[]>, free: ReadonlyMap<string, number>): P[][] {
+  const left = new Map(free);
+  return list.map((parts) =>
+    parts.map((p) => {
+      const extras = extrasOf(p);
+      const spare = Math.max(0, left.get(p.partId) ?? 0);
+      const take = Math.min(extras, spare);
+      if (take === 0) return p;
+      left.set(p.partId, spare - take);
+      return { ...p, extras: extras - take };
+    }),
+  );
+}
+
+/**
+ * Turn the extra copies these plates ask for into the job's own while the part still has copies waiting
+ * (an active print, a file not rejected or split). Copies on `exceptPlateId` count as waiting: that plate is
+ * being changed. Read inside the transaction, before claimCopies.
+ */
+export async function extrasAsOwn<P extends NewPlateInput["parts"][number]>(tx: Tx, list: ReadonlyArray<readonly P[]>, exceptPlateId?: string): Promise<P[][]> {
+  const ids = [...new Set(list.flatMap((parts) => parts.filter((p) => extrasOf(p) > 0).map((p) => p.partId)))];
+  if (ids.length === 0) return list.map((parts) => [...parts]);
+  const rows = await tx
+    .select({ id: jobParts.id, quantity: jobParts.quantity, printedByHand: jobParts.printedByHand })
+    .from(jobParts)
+    .innerJoin(jobs, eq(jobs.id, jobParts.jobId))
+    .where(and(inArray(jobParts.id, ids), eq(jobs.state, "active"), isNull(jobParts.rejectedAt), isNull(jobParts.retiredAt)));
+  if (rows.length === 0) return list.map((parts) => [...parts]);
+  const held = await tx
+    .select({ partId: plateObjects.partId, n: count() })
+    .from(plateObjects)
+    .innerJoin(plates, eq(plates.id, plateObjects.plateId))
+    .where(
+      and(
+        inArray(
+          plateObjects.partId,
+          rows.map((r) => r.id),
+        ),
+        eq(plateObjects.extra, false),
+        inArray(plates.status, HOLDING_PLATE_STATUSES),
+        exceptPlateId ? ne(plates.id, exceptPlateId) : undefined,
+      ),
+    )
+    .groupBy(plateObjects.partId);
+  const heldOf = new Map(held.map((h) => [h.partId, h.n]));
+  const own = wanted(list.map((parts) => ({ parts: [...parts] })));
+  const free = new Map(rows.map((r) => [r.id, r.quantity - r.printedByHand - (heldOf.get(r.id) ?? 0) - (own.get(r.id)?.copies ?? 0)]));
+  return promoteExtras(list, free);
+}
+
+/** Plate statuses in the order a repaired extra copy is taken from: printed first, as it is the one that counts most. */
+const REPAIR_ORDER: readonly PlateStatus[] = ["printed", "printing", "sending", "ready", "slicing", "draft"];
+
+/**
+ * Once per start: extra copies saved while their part still had copies waiting become the job's own, printed
+ * ones first. Before this was checked on save, a builder opened on stale counts could mark a part's only copy
+ * as a reprint, leaving the part unprinted beside a printed copy of it.
+ */
+export async function repairExtras(): Promise<number> {
+  return db.transaction(async (tx) => {
+    const extras = await tx
+      .select({ id: plateObjects.id, partId: plateObjects.partId, status: plates.status, createdAt: plates.createdAt, n: plateObjects.n })
+      .from(plateObjects)
+      .innerJoin(plates, eq(plates.id, plateObjects.plateId))
+      .innerJoin(jobParts, eq(jobParts.id, plateObjects.partId))
+      .innerJoin(jobs, eq(jobs.id, jobParts.jobId))
+      .where(and(eq(plateObjects.extra, true), inArray(plates.status, HOLDING_PLATE_STATUSES), eq(jobs.state, "active"), isNull(jobParts.rejectedAt), isNull(jobParts.retiredAt)));
+    if (extras.length === 0) return 0;
+    const ids = [...new Set(extras.map((e) => e.partId))];
+    const rows = await tx.select({ id: jobParts.id, quantity: jobParts.quantity, printedByHand: jobParts.printedByHand }).from(jobParts).where(inArray(jobParts.id, ids)).for("update");
+    const held = await tx
+      .select({ partId: plateObjects.partId, n: count() })
+      .from(plateObjects)
+      .innerJoin(plates, eq(plates.id, plateObjects.plateId))
+      .where(and(inArray(plateObjects.partId, ids), eq(plateObjects.extra, false), inArray(plates.status, HOLDING_PLATE_STATUSES)))
+      .groupBy(plateObjects.partId);
+    const heldOf = new Map(held.map((h) => [h.partId, h.n]));
+    const waiting = new Map(rows.map((r) => [r.id, r.quantity - r.printedByHand - (heldOf.get(r.id) ?? 0)]));
+    const rank = (s: PlateStatus) => REPAIR_ORDER.indexOf(s);
+    extras.sort((a, b) => rank(a.status) - rank(b.status) || a.createdAt.getTime() - b.createdAt.getTime() || a.n - b.n);
+    const promote: string[] = [];
+    for (const e of extras) {
+      const left = waiting.get(e.partId) ?? 0;
+      if (left <= 0) continue;
+      waiting.set(e.partId, left - 1);
+      promote.push(e.id);
+    }
+    if (promote.length) await tx.update(plateObjects).set({ extra: false }).where(inArray(plateObjects.id, promote));
+    return promote.length;
+  });
+}
+
 /** The job's own copies a plate already holds, per part (to claim them back). Extra copies need no claim. */
 export const heldBy = (plate: { objects: ReadonlyArray<Pick<PlateObject, "partId" | "extra">> }) => {
   const out = new Map<string, number>();
@@ -435,8 +532,9 @@ export async function writeContents(tx: Tx, plateId: string, parts: NewPlateInpu
   await tx.insert(plateParts).values(parts.map((p, position) => ({ plateId, partId: p.partId, paint: p.paint, position })));
   const left = new Map(inPrint?.copies);
   const objects = objectsOf(parts).map((o) => {
-    const key = inPrintKey(o);
-    const kept = (left.get(key) ?? 0) > 0;
+    // An extra copy that print had may have become the job's own since (extrasAsOwn): it is still in the print.
+    const key = [inPrintKey(o), inPrintKey({ ...o, extra: !o.extra })].find((k) => (left.get(k) ?? 0) > 0);
+    const kept = key !== undefined;
     if (kept) left.set(key, left.get(key)! - 1);
     return { plateId, ...o, addedRevision: kept ? inPrint!.revision : added };
   });

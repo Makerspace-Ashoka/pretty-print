@@ -15,6 +15,7 @@ import {
   DEMO_NEVER_SENT,
   claimCopies,
   doneAsExtras,
+  extrasAsOwn,
   getPlate,
   getPlateById,
   heldBy,
@@ -284,6 +285,8 @@ export const plateRoutes = new Hono()
     const ids = await inTransaction(async (tx) => {
       await ownPartsOnly(tx, admin, data.plates.flatMap((p) => p.parts.map((part) => part.partId)));
       for (const plate of data.plates) plate.parts = await doneAsExtras(tx, plate.parts);
+      const owned = await extrasAsOwn(tx, data.plates.map((p) => p.parts));
+      for (const [i, plate] of data.plates.entries()) plate.parts = owned[i]!;
       await claimCopies(tx, wanted(data.plates));
       const names = await namesFor(tx, data.plates.map((p) => p.name));
       const made: string[] = [];
@@ -363,6 +366,7 @@ export const plateRoutes = new Hono()
       // Printed: its jobs were marked done. They are not any more, as it will be printed again.
       if (locked.status === "printed") await reopenJobs(tx, plate.id);
       input.parts = await doneAsExtras(tx, input.parts);
+      input.parts = (await extrasAsOwn(tx, [input.parts], plate.id))[0]!;
       await claimCopies(tx, wanted([input]), plate.id);
       // No name keeps the one it has.
       const name = input.name === undefined ? plate.name : (await namesFor(tx, [input.name], plate.id))[0]!;

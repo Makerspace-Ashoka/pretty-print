@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 
 import { withCode } from "../ids";
+import { repairExtras } from "../plates";
 import { db } from "./index";
 import { jobs, users } from "./schema";
 
@@ -39,5 +40,7 @@ export async function migrateAndSeed() {
     const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, person.email)).limit(1);
     if (!existing) await withCode("user", (code) => db.insert(users).values({ ...person, code }));
   }
+  const promoted = await repairExtras();
+  if (promoted) console.log(`[db] ${promoted} extra ${promoted === 1 ? "copy" : "copies"} made the job's own: the part still had copies waiting`);
   console.log("[db] migrations applied, base accounts present");
 }

@@ -120,3 +120,25 @@ describe("the job search's order", () => {
     expect(jobs.hasWaiting(j, { material: "PETG", colour: "white" })).toBe(true);
   });
 });
+
+describe("extra copies while the part still waits", () => {
+  it("become the job's own while copies are free", () => {
+    const [plate] = plates.promoteExtras([[{ partId: "a", paint, matrices: [I], extras: 1 }, { partId: "b", paint, matrices: [I] }]], new Map([["a", 1]]));
+    expect(plate![0]!.extras).toBe(0);
+    expect(plate![1]!.extras ?? 0).toBe(0);
+  });
+  it("only as many as are free, across plates in order", () => {
+    const out = plates.promoteExtras(
+      [[{ partId: "a", paint, matrices: [I, I], extras: 2 }], [{ partId: "a", paint, matrices: [I], extras: 1 }]],
+      new Map([["a", 1]]),
+    );
+    expect(out[0]![0]!.extras).toBe(1);
+    expect(out[1]![0]!.extras).toBe(1);
+  });
+  it("stay extra when nothing waits", () => {
+    const [plate] = plates.promoteExtras([[{ partId: "a", paint, matrices: [I], extras: 1 }]], new Map([["a", 0]]));
+    expect(plate![0]!.extras).toBe(1);
+    const [other] = plates.promoteExtras([[{ partId: "a", paint, matrices: [I], extras: 1 }]], new Map());
+    expect(other![0]!.extras).toBe(1);
+  });
+});
