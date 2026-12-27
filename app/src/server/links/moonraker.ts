@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { TEMP_EVERY_MS, type TempSample } from "@shared/printer-temps";
 
@@ -9,6 +10,7 @@ import type {
 
 import type { Link } from "./types";
 import { blankState, jobName } from "./types";
+import { bodyWithProgress, throttledProgress, uploadTimeoutMs } from "./upload-body";
 import { knownFamily } from "@shared/tray-match";
 
 /**
@@ -611,14 +613,16 @@ export class MoonrakerLink implements Link {
     }
   }
 
-  private async http(path: string, init: RequestInit = {}) {
+  private async http(path: string, init: RequestInit & { timeoutMs?: number } = {}) {
     let res: Response;
     try {
+      const { timeoutMs, ...rest } = init;
       res = await fetch(`${this.base}${path}`, {
-        ...init,
+        ...rest,
         headers: this.headers((init.headers as Record<string, string>) ?? {}),
-        signal: AbortSignal.timeout(60000),
-      });
+        signal: AbortSignal.timeout(timeoutMs ?? 60000),
+        ...(rest.body instanceof ReadableStream ? { duplex: "half" } : {}),
+      } as RequestInit);
     } catch {
       throw new Error(
         "The printer could not be reached. Check that it is on and on the network.",
@@ -644,11 +648,27 @@ export class MoonrakerLink implements Link {
     const name = /\.[a-z0-9]+$/i.test(remoteName)
       ? remoteName
       : `${remoteName}.gcode`;
-    const form = new FormData();
-    form.append("file", new Blob([readFileSync(localPath)]), name);
-    form.append("root", "gcodes");
-    form.append("print", "true");
-    await this.http("/server/files/upload", { method: "POST", body: form });
+    // The form written out by hand, so it can go in pieces and say how far it has got.
+    const boundary = `----pretty-print-${randomUUID()}`;
+    const field = (key: string, value: string) => `--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`;
+    const head = Buffer.from(
+      `${field("root", "gcodes")}${field("print", "true")}--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name.replace(/["\r\n]/g, "_")}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
+    );
+    const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
+    const data = readFileSync(localPath);
+    const progress = throttledProgress((fraction) => this.set({ upload: { name, fraction } }));
+    progress(0);
+    const { body, length } = bodyWithProgress([head, data, tail], progress);
+    try {
+      await this.http("/server/files/upload", {
+        method: "POST",
+        headers: { "Content-Type": `multipart/form-data; boundary=${boundary}`, "Content-Length": String(length) },
+        body,
+        timeoutMs: uploadTimeoutMs(length),
+      });
+    } finally {
+      this.set({ upload: null });
+    }
   }
 
   async control(action: "pause" | "resume" | "stop") {

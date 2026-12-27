@@ -16,6 +16,7 @@ import { relativeTime } from "@shared/format";
 
 import { LiveCamera } from "../printers/camera";
 import { Temperatures } from "../printers/temps";
+import { UploadBar, uploadOf } from "../printers/upload";
 import { SlicingCard } from "../sliced/slicing-card";
 import { useOffer } from "./actions";
 import { CAN_TAKE_APART, TakeApartDialog } from "../plates/take-apart-dialog";
@@ -58,7 +59,7 @@ function Body({ plate, printer, printersLoading }: { plate: PlateDetail; printer
           <Headline icon="send" tone="run" title={`Sending it to the ${name}`}>
             It starts by itself once the file is there.
           </Headline>
-          <Marching tone="run" label="Sending" />
+          {uploadOf(printer) ? <UploadBar upload={uploadOf(printer)!} /> : <Marching tone="run" label="Sending" />}
           <Controls plate={plate} paused={false} sending />
         </div>
       );

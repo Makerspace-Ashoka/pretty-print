@@ -5,6 +5,7 @@ import type { PrinterState } from "@shared/printer-state";
 import { digestHeader, parseChallenge, type DigestChallenge } from "./digest";
 import type { Link } from "./types";
 import { blankState, jobName } from "./types";
+import { bodyWithProgress, throttledProgress, uploadTimeoutMs } from "./upload-body";
 
 /** A Prusa printer (MK4, MINI, XL, CORE One) through PrusaLink's HTTP API, polled every 2 seconds. */
 
@@ -107,9 +108,22 @@ export class PrusaLinkLink implements Link {
   }
 
   /** One request with the right credentials: none first, then digest, else the X-Api-Key of older firmware. */
-  private async request(method: string, path: string, init: { headers?: Record<string, string>; body?: BodyInit; timeoutMs?: number } = {}): Promise<Response> {
-    const go = (auth: Record<string, string>) =>
-      fetch(`${this.base}${path}`, { method, body: init.body, headers: { ...init.headers, ...auth }, signal: AbortSignal.timeout(init.timeoutMs ?? (method === "PUT" && init.body ? 120000 : 5000)) });
+  private async request(
+    method: string,
+    path: string,
+    init: { headers?: Record<string, string>; body?: BodyInit | (() => BodyInit); timeoutMs?: number } = {},
+  ): Promise<Response> {
+    // A streamed body can go once, so it comes from a function that makes it afresh for each try.
+    const go = (auth: Record<string, string>) => {
+      const body = typeof init.body === "function" ? init.body() : init.body;
+      return fetch(`${this.base}${path}`, {
+        method,
+        body,
+        headers: { ...init.headers, ...auth },
+        signal: AbortSignal.timeout(init.timeoutMs ?? (method === "PUT" && body ? 120000 : 5000)),
+        ...(body instanceof ReadableStream ? { duplex: "half" as const } : {}),
+      } as RequestInit);
+    };
     const digest = () => ({ Authorization: digestHeader({ username: this.user, password: this.password, method, uri: path, challenge: this.challenge!, nc: ++this.nc }) });
 
     let res = await go(this.challenge ? digest() : {});
@@ -197,14 +211,23 @@ export class PrusaLinkLink implements Link {
 
   async printFile(localPath: string, remoteName: string) {
     const name = /\.[a-z0-9]+$/i.test(remoteName) ? remoteName : `${remoteName}.gcode`;
+    const data = readFileSync(localPath);
+    const progress = throttledProgress((fraction) => this.set({ upload: { name, fraction } }));
+    progress(0);
     let res: Response;
     try {
+      // A remembered nonce saves sending the whole file once only to be asked who we are.
+      if (!this.challenge) await this.request("GET", "/api/v1/status").catch(() => null);
       res = await this.request("PUT", `/api/v1/files/usb/${encodeURIComponent(name)}`, {
-        headers: { "Print-After-Upload": "?1", Overwrite: "?1", "Content-Type": "application/octet-stream" },
-        body: readFileSync(localPath),
+        headers: { "Print-After-Upload": "?1", Overwrite: "?1", "Content-Type": "application/octet-stream", "Content-Length": String(data.length) },
+        body: () => bodyWithProgress([data], progress).body,
+        timeoutMs: uploadTimeoutMs(data.length),
       });
-    } catch {
+    } catch (error) {
+      if ((error as Error).name === "TimeoutError") throw new Error("The file took too long to reach the printer. Check its network connection, then try again.");
       throw new Error("The printer could not be reached. Check that it is on and on the network.");
+    } finally {
+      this.set({ upload: null });
     }
     if (!res.ok) this.fail(res);
   }

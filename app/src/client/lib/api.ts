@@ -641,12 +641,13 @@ export async function savePrinterPicture(code: string, pictures: { large: Blob; 
 
 /* ---------- printers (admins) ---------- */
 
-/** Asked again every 20 s as well, in case a live update went missing; every 3 s while one is still connecting. */
+/** Asked again every 10 s as well, in case a live update went missing; every 3 s while one is still connecting, every second while a file goes over. */
 export const usePrinters = () =>
   useQuery({
     queryKey: keys.printers,
     queryFn: () => request<PrinterView[]>("/printers"),
-    refetchInterval: (q) => (q.state.data?.some((p) => p.configured && (!p.live || p.live.connection === "connecting")) ? 3_000 : 10_000),
+    refetchInterval: (q) =>
+      q.state.data?.some((p) => p.live?.upload) ? 1_000 : q.state.data?.some((p) => p.configured && (!p.live || p.live.connection === "connecting")) ? 3_000 : 10_000,
   });
 
 /**

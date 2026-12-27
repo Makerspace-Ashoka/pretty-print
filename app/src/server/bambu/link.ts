@@ -322,6 +322,11 @@ export class PrinterLink {
     });
   }
 
+  /** A file going over to it from here, for the screens; null once it is done or has failed. */
+  showUpload(upload: PrinterState["upload"]) {
+    this.set({ upload });
+  }
+
   protected set(patch: Partial<PrinterState>) {
     this.state = { ...this.state, ...patch };
     for (const listener of this.listeners) listener(this.state);

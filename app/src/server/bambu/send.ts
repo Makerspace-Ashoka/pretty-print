@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { Client } from "basic-ftp";
 
+import { throttledProgress } from "@server/links/upload-body";
 import { appWorkDir } from "@server/storage";
 
 import { DEV_MODE_HELP, ackError, ackSucceeded } from "./ack";
@@ -49,8 +50,10 @@ export type PrintOptions = {
 };
 
 /** Copy the file to the printer's storage root. One connection at a time; the printer limits them. */
-export async function uploadToPrinter(host: string, accessCode: string, localFile: string, remoteName: string) {
+export async function uploadToPrinter(host: string, accessCode: string, localFile: string, remoteName: string, onProgress?: (fraction: number) => void) {
   const client = new Client(90_000);
+  const size = onProgress ? fs.statSync(localFile).size : 0;
+  if (onProgress) client.trackProgress((info) => info.type === "upload" && onProgress(size ? Math.min(1, info.bytes / size) : 1));
   try {
     await client.access({
       host,
@@ -126,8 +129,13 @@ export async function uploadAndPrint(link: PrinterLink, options: PrintOptions) {
   try {
     const file = (options.pictures && withPictures(options.localFile, options.pictures, copy)) || options.localFile;
     // A made-up printer (test machines) has nowhere to put the file: it only hears the start command.
-    if (!link.pretend) await uploadToPrinter(options.host, options.accessCode, file, remoteName);
+    if (!link.pretend) {
+      const progress = throttledProgress((fraction) => link.showUpload({ name: remoteName, fraction }));
+      progress(0);
+      await uploadToPrinter(options.host, options.accessCode, file, remoteName, progress);
+    }
   } finally {
+    link.showUpload(null);
     fs.rmSync(copy, { force: true });
   }
   const map = mapping(options.trays ?? [options.amsTray]);

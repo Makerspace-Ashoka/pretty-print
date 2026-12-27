@@ -22,6 +22,7 @@ import { SendOptionsDialog, type SendFor } from "../plate/send";
 import { nozzleSizesOf } from "../plate-builder/choices";
 import { FIRST_TEST, LIVE_RUN, calibrationInput, chosenWords, defaultTray, parseRange, rangeText, runAction, stepWords, type RangeText } from "./calibrate-logic";
 import { profileColourLook } from "./colours";
+import { UploadBar, uploadOf, type Upload } from "../printers/upload";
 
 /** Where the box was opened from: the section's button (no profile) or a profile's menu. */
 export type CalibrateTarget = { profileId: string | null; opened: number };
@@ -330,13 +331,13 @@ function RecentRuns({ printer, data, runs }: { printer: PrinterView; data: Print
   return (
     <ul className="m-0 flex max-h-[min(60vh,32rem)] list-none flex-col gap-2 overflow-y-auto p-0">
       {runs.data.map((run) => (
-        <RunRow key={run.id} code={printer.code} run={run} data={data} />
+        <RunRow key={run.id} code={printer.code} run={run} data={data} upload={run.status === "sending" ? uploadOf(printer) : null} />
       ))}
     </ul>
   );
 }
 
-function RunRow({ code, run, data }: { code: string; run: CalibrationView; data: PrinterProfiles }) {
+function RunRow({ code, run, data, upload }: { code: string; run: CalibrationView; data: PrinterProfiles; upload: Upload | null }) {
   const spec = TESTS[run.test];
   const status = STATUS[run.status];
   const action = runAction(run);
@@ -363,6 +364,7 @@ function RunRow({ code, run, data }: { code: string; run: CalibrationView; data:
           <p className="m-0 mt-0.5 truncate text-[0.82rem] text-quiet">
             {[run.profileName, run.colourName, relativeTime(run.createdAt)].filter(Boolean).join(" · ")}
           </p>
+          {upload && <UploadBar upload={upload} className="mt-2" />}
           {chosen && (
             <p className="m-0 mt-1 text-[0.86rem]">
               Saved <span className="tnum font-semibold">{chosen}</span> to the profile.

@@ -17,6 +17,7 @@ import { formatDuration, formatGrams } from "@shared/format";
 
 import { PrinterControls } from "./controls";
 import { Temperatures } from "./temps";
+import { UploadBar, uploadOf } from "./upload";
 import { ENDED, jobShownOf, minutesLeft, onlineOf, tookOf } from "./words";
 
 /** "Mon 14 Dec, 16:05" */
@@ -92,6 +93,25 @@ export function JobSection({ printer }: { printer: PrinterView }) {
   const online = onlineOf(printer.live);
   const [failing, setFailing] = useState(false);
   const paused = online?.gcodeState === "PAUSE";
+  const upload = uploadOf(printer);
+
+  // A file on its way that is not a plate shown below (a calibration print, say): how far it has got.
+  if (upload && !(shown.kind === "now" && shown.job.status === "sending")) {
+    return (
+      <section aria-label="Sending" className="border-t border-rule pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Heading>Sending</Heading>
+          <Badge tone="run" live size="s">
+            Sending
+          </Badge>
+        </div>
+        <div className="px mt-2.5 bg-well p-4 [--px-c:var(--color-rule)]">
+          <div className="font-semibold">{upload.name.replace(/\.(gcode|gco|bgcode)(\.3mf)?$/i, "")}</div>
+          <UploadBar upload={upload} className="mt-3" />
+        </div>
+      </section>
+    );
+  }
 
   if (shown.kind === "none") {
     return (
@@ -130,7 +150,7 @@ export function JobSection({ printer }: { printer: PrinterView }) {
     const { job } = shown;
     // The printer's own numbers while it answers, else what was last saved with the plate.
     const src = shown.live && online ? { percent: online.percent, layer: online.layer, layers: online.totalLayers, left: online.remainingMinutes } : { percent: job.progress?.percent ?? null, layer: job.progress?.layer ?? null, layers: job.progress?.totalLayers ?? null, left: job.progress?.remainingMinutes };
-    const sending = job.status === "sending" && !shown.live;
+    const sending = job.status === "sending" && (!shown.live || Boolean(upload));
     return (
       <section aria-label="Print" className="border-t border-rule pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -150,7 +170,7 @@ export function JobSection({ printer }: { printer: PrinterView }) {
           </div>
         </div>
         <div className="mt-3">
-          <Progress {...src} />
+          {job.status === "sending" && upload ? <UploadBar upload={upload} /> : <Progress {...src} />}
           {!shown.live && src.percent != null && <p className="mb-0 mt-2 text-[0.8rem] text-faint">Last progress saved with the plate. It updates live once the printer is connected.</p>}
           {/* Pause, resume and cancel, right under the bar they act on. */}
           <div className="mt-3 empty:hidden">

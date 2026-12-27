@@ -122,6 +122,8 @@ export type PrinterState = {
   mapping?: number[] | null;
   /** What the printer says is wrong right now (Bambu HMS and print errors). Klipper and PrusaLink use `error`. */
   alerts?: PrinterAlert[];
+  /** A file going over to the printer from here: its name (no folder) and how much has gone, 0–1. Null or missing when none. */
+  upload?: { name: string; fraction: number } | null;
   /**
    * False when the printer requires signed commands (Developer Mode off):
    * it can be watched but not told to print. Null until a full report.
