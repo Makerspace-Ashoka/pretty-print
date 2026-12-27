@@ -262,7 +262,7 @@ function RestoreDialog({ code, backup, onClose }: { code: string; backup: Backup
                 <p className="m-0">
                   <Names paths={p.changed} /> {p.changed.length === 1 ? "differs" : "differ"} from the printer now.
                 </p>
-                <p className="m-0 text-[0.9rem]">The printer&apos;s config as it is now is backed up first, then Klipper restarts.</p>
+                <p className="m-0 text-[0.9rem]">The printer&apos;s config as it is now is backed up first, then Klipper does a firmware restart to load this one.</p>
               </>
             )}
             {p.readOnly > 0 && <p className="m-0 text-[0.84rem] text-faint">{p.readOnly === 1 ? "1 read-only file is" : `${p.readOnly} read-only files are`} left as they are.</p>}

@@ -706,9 +706,9 @@ export class MoonrakerLink implements Link {
     });
   }
 
-  /** Klipper's software restart: it reads the config files again. */
+  /** Klipper's FIRMWARE_RESTART: it reads the config files again and resets the boards, so pin and stepper changes take too. */
   async restartKlipper(): Promise<void> {
-    await this.http("/printer/restart", { method: "POST" });
+    await this.http("/printer/firmware_restart", { method: "POST" });
   }
 
   /** Moonraker's own restart; the link reconnects on its own. */
