@@ -42,9 +42,10 @@ export function chosenFilaments(plate: Pick<PlateRow, "filaments" | "material" |
 /**
  * Whether a printer can start a print now, as sendPlate and calibration runs both ask: not under maintenance, not
  * removed, connected and set up, answering, and idle. Answers its live link, or the HTTP error saying why not.
+ * Calibration prints go to a printer under maintenance too (`calibration`): tuning it is maintenance.
  */
-export function printerCanTake(printer: Printer): AnyLink {
-  if (printer.maintenance) throw new HttpError(409, `${printer.name} is under maintenance.`);
+export function printerCanTake(printer: Printer, { calibration = false }: { calibration?: boolean } = {}): AnyLink {
+  if (printer.maintenance && !calibration) throw new HttpError(409, `${printer.name} is under maintenance.`);
   if (printer.archivedAt) throw new HttpError(409, `${printer.name} was removed.`);
   if (printer.link === "none" || !["bambu", "moonraker", "prusalink"].includes(printer.link)) {
     throw new HttpError(409, `${printer.name} is not connected. Download the G-code from the plate page and print it from a card.`);

@@ -159,7 +159,7 @@ export async function startCalibration(printer: Printer, user: User, input: Cali
   if (spec.id === "bambu-auto-pa" && !supportsAutoPa(printer.model)) {
     throw new HttpError(501, `The ${printer.name} runs this test from a file Pretty Print can't build yet. Use the pressure advance pattern instead.`);
   }
-  const link = printerCanTake(printer);
+  const link = printerCanTake(printer, { calibration: true });
 
   // Where it prints: a Bambu's tray and nozzle, checked as a send is; a toolchanger's toolhead; nothing for the rest.
   const view = { ...printer, look: printer.look ?? lookOf(printer.brand, printer.model), link: linkKindOf(printer) };
@@ -275,7 +275,7 @@ async function makeAndSend(ctx: Context) {
     changed();
 
     // Sliced: the printer must still be free, as it was a while ago.
-    const live = printerCanTake(printer);
+    const live = printerCanTake(printer, { calibration: true });
     const taskName = taskNameOf(spec.id);
     if (live.kind === "bambu") {
       await uploadAndPrint(live, {
@@ -305,7 +305,7 @@ async function makeAndSend(ctx: Context) {
 /** The printer's own Flow Dynamics test (X1 series and A1): every number comes from the profile, none from the request. */
 async function startOwnTest(ctx: Context) {
   const { run, printer, profile, colour, tray, extruder } = ctx;
-  const link = printerCanTake(printer);
+  const link = printerCanTake(printer, { calibration: true });
   if (link.kind !== "bambu") throw new HttpError(409, "Only a Bambu printer runs this test.");
   const nozzle = nozzleSizeOf(printer.nozzle);
   if (!nozzle) throw new HttpError(409, "The printer's own test does not take that nozzle size.");
