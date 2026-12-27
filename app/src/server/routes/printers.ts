@@ -25,6 +25,7 @@ import { plates, printers, type Printer } from "@server/db/schema";
 import { announce } from "@server/events";
 import { clearOptions, optionsCache } from "@server/options-cache";
 import { calibrationRoutes } from "@server/routes/calibration";
+import { machineSettingsRoutes } from "@server/routes/machine-settings";
 import { backupRoutes } from "@server/routes/printer-backups";
 import { removeAllFor as removeBackupsOf } from "@server/printer-backups";
 import { profileRoutes } from "@server/routes/profiles";
@@ -67,7 +68,7 @@ import {
   type Accent,
   type PrinterLook,
 } from "@shared/printer-look";
-import { zMovesOf } from "@shared/machine-settings";
+import { areaFromBed, zMovesOf } from "@shared/machine-settings";
 import {
   PRINTER_NAME_MAX,
   tidyPrinterName,
@@ -101,8 +102,7 @@ function toView(p: Printer, job: PrinterJobView | null, lastOutside: OutsideRunV
     nozzles: sizesOf(p),
     reportsNozzle: reportsNozzleOf(p),
     machinePreset: p.machinePreset,
-    // TODO(machine settings): the admin's choice from printers.z_moves first.
-    zMoves: zMovesOf(p.brand, p.model),
+    zMoves: p.zMoves === "bed" || p.zMoves === "toolhead" ? p.zMoves : zMovesOf(p.brand, p.model),
     accent: accentOf(p),
     look: p.look ?? lookOf(p.brand, p.model),
     bed: bedOf(p),
@@ -719,6 +719,7 @@ export const printerRoutes = new Hono()
   .route("/:code/profiles", profileRoutes)
   .route("/:code/calibrations", calibrationRoutes)
   .route("/:code/backups", backupRoutes)
+  .route("/:code/machine", machineSettingsRoutes)
 
   .get("/", async (c) => {
     const admin = (await viewer(c)).role === "admin";
@@ -825,6 +826,10 @@ export const printerRoutes = new Hono()
             ? ((input.look as PrinterLook | undefined) ?? null)
             : null,
           bed,
+          // A custom printer's typed bed reaches the slicer as machine settings, over the generic preset's own.
+          ...(custom && input.bed
+            ? { machineOverrides: { printable_area: areaFromBed({ width: input.bed.width, depth: input.bed.depth, originX: 0, originY: 0 }), printable_height: String(input.bed.height) } }
+            : {}),
           bedType: DEFAULT_BED_TYPE,
         })
         .returning(),

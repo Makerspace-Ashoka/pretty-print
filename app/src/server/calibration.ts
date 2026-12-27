@@ -276,6 +276,7 @@ async function makeAndSend(ctx: Context) {
       test: spec.id as SlicerCalibrateRequest["test"],
       range: run.range,
       machine,
+      machineOverrides: printer.machineOverrides,
       engine: engineOf(printer),
       process,
       filament: profile.base,

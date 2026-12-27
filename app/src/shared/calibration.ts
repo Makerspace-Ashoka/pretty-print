@@ -442,6 +442,8 @@ export type SlicerCalibrateRequest = {
   test: Exclude<CalibrationTest, "bambu-auto-pa">;
   range: Range | null;
   machine: string;
+  /** The printer's own machine-setting changes, merged over the machine preset. */
+  machineOverrides?: Record<string, string | string[]>;
   engine: "bambu" | "orca";
   process: string;
   /** One filament: the profile's preset, and its changes (profile, then colour). */

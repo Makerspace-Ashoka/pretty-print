@@ -6,6 +6,7 @@ import type { CalibrationValue, Range as CalibrationRange } from "../../shared/c
 import type { PartPaint, PartPieces, PlateFilament, SendInput } from "../../shared/api";
 import type { PrinterBed } from "../../shared/geometry/printers";
 import type { RunFilament, RunStatus } from "../../shared/history";
+import type { Overrides } from "../../shared/profiles";
 import type { PrinterLook } from "../../shared/printer-look";
 import type { PrintSettings } from "../../shared/print-settings";
 import { JOB_STATES, PLATE_STATUSES } from "../../shared/status";
@@ -97,6 +98,10 @@ export const printers = pgTable("printers", {
   /** Only stored for custom printers; null means lookOf(brand, model). */
   look: jsonb("look").$type<PrinterLook>(),
   bed: jsonb("bed").$type<PrinterBed>(),
+  /** The admin's changes to the machine preset (Printer settings), only keys that differ from stock. Merged into every slice, arrange, orient and calibration. */
+  machineOverrides: jsonb("machine_overrides").$type<Overrides>().notNull().default({}),
+  /** What moves in Z, the admin's choice: "bed" | "toolhead". Null: the model's answer (zMovesOf). */
+  zMoves: text("z_moves"),
   maintenance: boolean("maintenance").notNull().default(false),
   maintenanceNote: text("maintenance_note"),
   maintenanceSince: timestamp("maintenance_since", { withTimezone: true }),

@@ -51,6 +51,7 @@ export async function arrangeOnBed(input: ArrangeInput): Promise<ArrangeResult> 
   try {
     const answer = await arrangeObjects({
       machine: printer.machinePreset,
+      machineOverrides: printer.machineOverrides,
       engine: printer.engine as "bambu" | "orca",
       process: printer.defaultProcess,
       bedType: bedTypeOf(printer.bedType),
@@ -94,6 +95,7 @@ export async function orientOnBed(input: OrientInput): Promise<OrientResult> {
   try {
     const answer = await orientObjects({
       machine: printer.machinePreset,
+      machineOverrides: printer.machineOverrides,
       engine: printer.engine as "bambu" | "orca",
       process: printer.defaultProcess,
       bedType: bedTypeOf(printer.bedType),

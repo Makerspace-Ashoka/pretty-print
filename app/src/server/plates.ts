@@ -556,6 +556,7 @@ export async function runSlice(plateId: string, { keepStatus = false }: { keepSt
         filament: paint.colour?.base ?? 1,
       })),
       machine,
+      machineOverrides: plate.printer.machineOverrides,
       engine,
       process: choice.process,
       filaments: choice.filaments,

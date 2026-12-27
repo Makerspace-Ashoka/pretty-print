@@ -163,6 +163,8 @@ export type SliceRequest = {
     filament?: number;
   }>;
   machine: string;
+  /** The printer's own machine-setting changes (printers.machine_overrides), merged over the machine preset. */
+  machineOverrides?: Record<string, string | string[]>;
   /** Which slicer; the default is bambu. */
   engine?: "bambu" | "orca";
   process: string;
@@ -228,6 +230,7 @@ export function calibrateSlice(request: SlicerCalibrateRequest) {
 
 export type ArrangeRequest = {
   machine: string;
+  machineOverrides?: Record<string, string | string[]>;
   engine?: "bambu" | "orca";
   process: string;
   bedType: string;
@@ -251,7 +254,7 @@ export function arrangeObjects(request: ArrangeRequest) {
   );
 }
 
-export type OrientRequest = { machine: string; engine?: "bambu" | "orca"; process: string; bedType: string; objects: Array<{ file: string; matrix: number[] }> };
+export type OrientRequest = { machine: string; machineOverrides?: Record<string, string | string[]>; engine?: "bambu" | "orca"; process: string; bedType: string; objects: Array<{ file: string; matrix: number[] }> };
 /** By position in `objects`: each one's matrix once the slicer turned it the way it prints best. */
 export type OrientAnswer = { placements: Array<{ index: number; matrix: number[] }> };
 

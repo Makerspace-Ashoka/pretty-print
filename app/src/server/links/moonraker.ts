@@ -292,8 +292,11 @@ export function moonrakerState(
     : null;
 
   const axes = str(th.homed_axes);
+  // toolhead.axis_maximum: [x, y, z, e], what the firmware itself lets the axes reach.
+  const axisMax = Array.isArray(th.axis_maximum) ? th.axis_maximum.map((n) => (typeof n === "number" && Number.isFinite(n) ? n : null)) : [];
   const out: PrinterState = {
     ...base,
+    ...(axisMax[0] != null && axisMax[1] != null && axisMax[2] != null ? { axisMax: { x: axisMax[0], y: axisMax[1], z: axisMax[2] } } : {}),
     gcodeState,
     firmwareDown: wh.state === "shutdown" || wh.state === "error",
     error,
