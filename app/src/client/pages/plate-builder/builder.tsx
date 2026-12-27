@@ -51,7 +51,7 @@ import { colourDistance, family } from "@shared/tray-match";
 import { NO_COLOUR_SETTINGS, hexOfColourId } from "@shared/profile-colours";
 import { groupByFilament } from "@shared/progress";
 import { canSlice } from "@shared/roles";
-import { DEFAULT_PLATE_NAME, PLATE_NAME_MAX, tidyPlateName } from "@shared/plate-name";
+import { DEFAULT_PLATE_NAME, PLATE_NAME_MAX, stemOf, tidyPlateName } from "@shared/plate-name";
 import { plateSlotsUsed, slotsUsed } from "@shared/plate-filaments";
 import { FEATURE_FILAMENTS, type PrintSettings } from "@shared/print-settings";
 import { loadModel } from "@shared/geometry/load";
@@ -179,7 +179,10 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
 
   // Later saves change that plate rather than make another. Editing starts with the plate's own code and name.
   const [codes, setCodes] = useState<Record<string, string>>(() => (editing ? { [tabs[0]!.key]: editing.code } : {}));
-  const [names, setNames] = useState<Record<string, string>>(() => Object.fromEntries(tabs.map((t) => [t.key, editing?.name ?? DEFAULT_PLATE_NAME])));
+  // A new plate is named after the print its parts come from (the first one, if several); an empty one is "Untitled".
+  const [names, setNames] = useState<Record<string, string>>(() =>
+    Object.fromEntries(tabs.map((t) => [t.key, editing?.name ?? tidyPlateName(start.known.find((k) => k.part.id === t.parts[0]?.id)?.jobTitle)])),
+  );
   const [views, setViews] = useState<Record<string, View>>({});
   const plateQueries = useQueries({
     queries: tabs.map((t) => ({
@@ -1054,6 +1057,8 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
 
   const add = (picks: Pick[]) => {
     if (!picks.length) return;
+    // A plate still called "Untitled" takes the name of the print its first parts come from.
+    setNames((all) => (stemOf(tidyPlateName(all[tab])) === DEFAULT_PLATE_NAME ? { ...all, [tab]: tidyPlateName(picks[0]!.jobTitle) } : all));
     setKnown((before) => {
       const next = new Map(before);
       for (const p of picks) {
