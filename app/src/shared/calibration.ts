@@ -57,7 +57,9 @@ export type TestSpec = {
   /** calibration: a value to find; print: a model the slicers ship, printed as it is with the profile, to look over. */
   kind: "calibration" | "print";
   name: string;
-  /** One line under its name in the picker. */
+  /** A few words under its name in the picker's menu. */
+  short: string;
+  /** One line under the picker once it is chosen. */
   blurb: string;
   /** What to look for once it has printed, shown with the result picker (or on its own, for a test print). */
   lookFor: string;
@@ -76,6 +78,7 @@ export type TestSpec = {
 export const TESTS: Record<CalibrationTest, TestSpec> = {
   "flow-yolo": {
     id: "flow-yolo",
+    short: "Start here",
     kind: "calibration",
     name: "Flow rate, YOLO",
     blurb: "Orca's YOLO test: eleven blocks from −0.05 to +0.05 on the saved flow ratio. Start here.",
@@ -87,6 +90,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   "flow-yolo-fine": {
     id: "flow-yolo-fine",
+    short: "After the first flow test",
     kind: "calibration",
     name: "Flow rate, YOLO perfectionist",
     blurb: "Sixteen blocks 0.005 apart, −0.04 to +0.035. Run it after the first one is saved.",
@@ -98,6 +102,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   "pa-pattern": {
     id: "pa-pattern",
+    short: "Sharpest corner",
     kind: "calibration",
     name: "Pressure advance pattern",
     blurb: "Orca's PA pattern: a row of chevrons, each printed with the next pressure advance value.",
@@ -109,6 +114,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   "temp-tower": {
     id: "temp-tower",
+    short: "Best temperature",
     kind: "calibration",
     name: "Temperature tower",
     blurb: "One block for every 5 °C, hottest at the bottom.",
@@ -121,6 +127,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   "max-flow": {
     id: "max-flow",
+    short: "Fastest the hotend can melt",
     kind: "calibration",
     name: "Max volumetric speed",
     blurb: "A vase whose flow rises every millimetre until the hotend can't keep up.",
@@ -132,6 +139,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   retraction: {
     id: "retraction",
+    short: "Stops stringing",
     kind: "calibration",
     name: "Retraction tower",
     blurb: "Two pillars whose retraction grows every millimetre.",
@@ -143,6 +151,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   vfa: {
     id: "vfa",
+    short: "Speeds that ripple",
     kind: "calibration",
     name: "VFA speed test",
     blurb: "A tower printed faster every 5 mm, for the fine vertical ripples some speeds make.",
@@ -154,6 +163,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   "input-shaping": {
     id: "input-shaping",
+    short: "Least ringing",
     kind: "calibration",
     name: "Input shaping frequency",
     blurb: "A ringing tower whose shaper frequency rises with height.",
@@ -165,6 +175,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   cornering: {
     id: "cornering",
+    short: "Cleanest corners",
     kind: "calibration",
     name: "Cornering",
     blurb: "Square corner velocity (Klipper) or jerk (Marlin) rising with height.",
@@ -176,6 +187,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   "bambu-auto-pa": {
     id: "bambu-auto-pa",
+    short: "The printer measures it",
     kind: "calibration",
     name: "Auto Flow Dynamics",
     blurb: "The printer's own pressure advance test: it prints lines and measures them itself.",
@@ -187,6 +199,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   "print-cube": {
     id: "print-cube",
+    short: "Size and corners",
     kind: "print",
     name: "Calibration cube",
     blurb: "Bambu Studio's cube on a Bambu printer, Orca's cube on the others: 30 mm on each side.",
@@ -198,6 +211,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   "print-benchy": {
     id: "print-benchy",
+    short: "All-round check",
     kind: "print",
     name: "3DBenchy",
     blurb: "The little boat: overhangs, bridges, small holes and fine text in one print.",
@@ -209,6 +223,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   "print-voron-cube": {
     id: "print-voron-cube",
+    short: "Size and overhangs",
     kind: "print",
     name: "Voron design cube",
     blurb: "A 30 mm cube with overhangs, a bridge, a hole and fine detail.",
@@ -220,6 +235,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   "print-ksr": {
     id: "print-ksr",
+    short: "Torture test",
     kind: "print",
     name: "KSR FDM test",
     blurb: "A torture test: a 45° overhang, a stepped cone, thin spikes on top and a tall block. 92 mm tall.",
@@ -231,6 +247,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   "print-stringing": {
     id: "print-stringing",
+    short: "Stringing",
     kind: "print",
     name: "Stringing test",
     blurb: "Orca's string hell: three tall spires, so every travel between them can string.",
@@ -242,6 +259,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   "print-tolerance": {
     id: "print-tolerance",
+    short: "How loose parts fit",
     kind: "print",
     name: "Tolerance test",
     blurb: "Orca's tolerance test: six hex holes, 0 to 0.4 mm loose, and the hex plug that goes in them.",
@@ -253,6 +271,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   "print-calicat": {
     id: "print-calicat",
+    short: "Small details",
     kind: "print",
     name: "Calibration cat",
     blurb: "Calicat: a small cat, 35 mm tall, with flat faces, an overhanging tail and pointed ears.",
@@ -264,6 +283,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   "print-bunny": {
     id: "print-bunny",
+    short: "Layer lines and seams",
     kind: "print",
     name: "Stanford bunny",
     blurb: "A smooth, rounded shape, at half size (60 mm): shows layer lines, seams and gentle overhangs.",

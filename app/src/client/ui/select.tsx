@@ -139,8 +139,8 @@ export function Select<T extends string>({
         <Menu minWidth={look === "add" ? "min-w-[12rem]" : undefined}>
           {options.some((o) => o.group)
             ? groupsOf(options).map(([name, list]) => (
-                <Base.Group key={name} className="[&+&]:mt-1.5 [&+&]:border-t-2 [&+&]:border-dashed [&+&]:border-rule [&+&]:pt-1.5">
-                  <Base.Label className="px-2.5 pb-0.5 pt-1 text-[0.72rem] font-semibold uppercase tracking-[0.06em] text-quiet">{name}</Base.Label>
+                <Base.Group key={name} className="[&+&]:mt-2 [&+&]:border-t-2 [&+&]:border-ink [&+&]:pt-2">
+                  <Base.Label className="mb-1 bg-well px-2.5 py-1 text-[0.76rem] font-bold uppercase tracking-[0.08em] text-text">{name}</Base.Label>
                   {list.map((o) => (
                     <Item key={o.value} {...o} />
                   ))}
