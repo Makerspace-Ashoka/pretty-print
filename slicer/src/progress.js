@@ -73,7 +73,7 @@ export function readLine(line) {
     if (layer) return { layer: Number(layer[1]) };
     const percent = Number(status[1]);
     // -1 carries a warning, not a step.
-    return percent < 0 ? null : { percent, stage: plainStage(message) };
+    return percent < 0 ? (message ? { warning: message } : null) : { percent, stage: plainStage(message) };
   }
   const layers = LAYERS_RE.exec(text);
   if (layers) return { layers: Number(layers[1]) };
@@ -94,12 +94,17 @@ export function createProgress({ expectedMs = 30_000, now = Date.now } = {}) {
   let topLayer = 0;
   let done = false;
   let shown = 0;
+  const warnings = new Set();
 
   return {
     /** Feed one line of output. */
     feed(line) {
       const read = readLine(line);
       if (!read) return;
+      if (read.warning) {
+        warnings.add(read.warning);
+        return;
+      }
       if (read.layers != null) {
         layers = Math.max(layers, read.layers);
         return;
@@ -119,6 +124,8 @@ export function createProgress({ expectedMs = 30_000, now = Date.now } = {}) {
         if (read.stage) stage = read.stage;
       }
     },
+    /** The warnings the CLI gave along the way, each once, in its own words. */
+    warnings: () => [...warnings],
     finish() {
       done = true;
       percent = 100;

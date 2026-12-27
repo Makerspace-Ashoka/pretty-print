@@ -358,7 +358,8 @@ async function slicePlate(body, job) {
       seconds: plates.reduce((s, p) => s + (p.seconds || 0), 0),
       filaments: plates[0]?.filaments ?? [],
       supportUsed: plates.some((p) => p.supportUsed),
-      warnings: plates.flatMap((p) => p.warnings),
+      // The 3MF's own (a key such as bed_temperature_too_high_than_filament), then the CLI's, as { text }.
+      warnings: [...plates.flatMap((p) => p.warnings), ...job.progress.warnings().map((text) => ({ text }))],
       objects: (result?.sliced_plates ?? []).flatMap((p) =>
         (p.objects ?? []).map((o) => ({
           name: o.name,

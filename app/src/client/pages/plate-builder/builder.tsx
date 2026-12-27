@@ -52,6 +52,7 @@ import { NO_COLOUR_SETTINGS, hexOfColourId } from "@shared/profile-colours";
 import { groupByFilament } from "@shared/progress";
 import { canSlice } from "@shared/roles";
 import { DEFAULT_PLATE_NAME, PLATE_NAME_MAX, stemOf, tidyPlateName } from "@shared/plate-name";
+import { sliceFailure } from "@shared/slice-words";
 import { plateSlotsUsed, slotsUsed } from "@shared/plate-filaments";
 import { FEATURE_FILAMENTS, type PrintSettings } from "@shared/print-settings";
 import { loadModel } from "@shared/geometry/load";
@@ -1478,12 +1479,16 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
       seen.current.set(plate.code, now);
       if (!before || before === now) continue;
       const was = before.split("|")[0];
+      // What the slicer warned about, said once as it finishes, even when the plate goes straight on to its printer.
+      const warned = was === "slicing" && plate.status !== "slicing" && plate.status !== "failed" && plate.warnings.length > 0;
+      if (warned) toast.warn(`${plate.name} is sliced, but the slicer warns: ${plate.warnings.join(" ")}`);
       if (was === "slicing" && plate.status === "ready" && !plate.sendQueued) {
         cheerBuddy();
-        toast.say(`${plate.name} is sliced. Have a look round it.`);
+        if (!warned) toast.say(`${plate.name} is sliced. Have a look round it.`);
       } else if (was === "slicing" && plate.status === "failed") {
         sadBuddy();
-        toast.oops(`${plate.name} could not be sliced.`);
+        const why = sliceFailure(plate.error, plate.errorDetail);
+        toast.oops(`${plate.name} could not be sliced${why ? `: ${why}` : "."}`);
       } else if (plate.status === "ready" && plate.sendError && !before.endsWith(`|${plate.sendError}`)) {
         sadBuddy();
         toast.oops(`${plate.name} is sliced, but it was not sent: ${plate.sendError}`);

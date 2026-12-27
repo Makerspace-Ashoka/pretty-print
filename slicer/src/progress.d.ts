@@ -1,11 +1,12 @@
 /** Types for progress.js, so the app's tests can import it. */
 export declare const ESTIMATE_CAP: number;
 export declare function plainStage(message: string): string | null;
-export type LineRead = { percent: number; stage: string | null; milestone?: boolean } | { layer: number } | { layers: number };
+export type LineRead = { percent: number; stage: string | null; milestone?: boolean } | { layer: number } | { layers: number } | { warning: string };
 export declare function readLine(line: string): LineRead | null;
 export type ProgressSnapshot = { percent: number; stage: string; real: boolean; elapsedMs: number };
 export declare function createProgress(options?: { expectedMs?: number; now?: () => number }): {
   feed(line: string): void;
+  warnings(): string[];
   finish(): void;
   snapshot(): ProgressSnapshot;
 };

@@ -21,10 +21,19 @@ type Api = {
 
 const Context = createContext<Api | null>(null);
 
-/** Short messages that rise from the bottom of the screen and leave by themselves. Click one to dismiss it. */
+/** A press held longer than this, or dragged further, is not a click: the toast stays. */
+const LONG_PRESS_MS = 500;
+const DRAG_PX = 8;
+
+/**
+ * Short messages that rise from the bottom of the screen and leave by themselves. The ✕ dismisses one,
+ * and so does a click on it, as the press is let go: not a long press, and not a press let go elsewhere.
+ */
 export function Toaster({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const count = useRef(0);
+  const press = useRef<{ id: number; at: number; x: number; y: number } | null>(null);
+  const dismiss = useCallback((id: number) => setToasts((list) => list.filter((t) => t.id !== id)), []);
 
   const push = useCallback((text: string, kind: Toast["kind"], action?: ToastAction) => {
     count.current += 1;
@@ -64,8 +73,20 @@ export function Toaster({ children }: { children: ReactNode }) {
             <motion.div
               layout
               key={t.id}
-              role={t.action ? "status" : "button"}
-              onClick={() => setToasts((list) => list.filter((x) => x.id !== t.id))}
+              role="status"
+              onPointerDown={(e) => {
+                press.current = e.button === 0 && !(e.target as Element).closest("button") ? { id: t.id, at: Date.now(), x: e.clientX, y: e.clientY } : null;
+              }}
+              onPointerUp={(e) => {
+                const down = press.current;
+                press.current = null;
+                if (!down || down.id !== t.id || Date.now() - down.at > LONG_PRESS_MS) return;
+                if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > DRAG_PX) return;
+                // Not when the press picked out some of its words to copy.
+                if (window.getSelection()?.toString()) return;
+                dismiss(t.id);
+              }}
+              onPointerCancel={() => (press.current = null)}
               initial={{ y: 24, opacity: 0, scale: 0.96 }}
               animate={{ y: 0, opacity: 1, scale: 1 }}
               exit={{ x: 24, opacity: 0, transition: { duration: 0.15 } }}
@@ -84,9 +105,8 @@ export function Toaster({ children }: { children: ReactNode }) {
                   <button
                     type="button"
                     className="mt-1.5 block cursor-pointer font-semibold text-link underline underline-offset-2"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setToasts((list) => list.filter((x) => x.id !== t.id));
+                    onClick={() => {
+                      dismiss(t.id);
                       t.action!.run();
                     }}
                   >
@@ -94,6 +114,15 @@ export function Toaster({ children }: { children: ReactNode }) {
                   </button>
                 )}
               </span>
+              <button
+                type="button"
+                aria-label="Dismiss"
+                title="Dismiss"
+                onClick={() => dismiss(t.id)}
+                className="-mr-1.5 -mt-1 grid size-7 flex-none cursor-pointer place-items-center rounded-md text-quiet hover:bg-text/10 hover:text-text"
+              >
+                <PixelIcon name="x" size={12} weight={3} />
+              </button>
             </motion.div>
           ))}
         </AnimatePresence>

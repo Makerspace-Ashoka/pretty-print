@@ -25,8 +25,14 @@ describe("reading slicer output", () => {
     expect(readLine(LAYERS)).toEqual({ layers: 340 });
   });
 
-  it("skips warnings (percent -1) and lines that say nothing", () => {
-    expect(readLine(status(-1, "Floating regions"))).toBeNull();
+  it("reads warnings (percent -1) as warnings, and skips lines that say nothing", () => {
+    expect(readLine(status(-1, "Floating regions"))).toEqual({ warning: "Floating regions" });
+    const progress = createProgress();
+    progress.feed(status(-1, "Floating regions"));
+    progress.feed(status(-1, "Floating regions"));
+    progress.feed(status(20, "Generating walls"));
+    expect(progress.warnings()).toEqual(["Floating regions"]);
+    expect(progress.snapshot().stage).toBe("Drawing the walls");
     expect(readLine("[info] something else entirely")).toBeNull();
     expect(readLine("")).toBeNull();
   });

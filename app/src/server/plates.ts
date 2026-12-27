@@ -17,6 +17,7 @@ import { colourOf } from "@shared/filaments";
 import { MAX_SLOTS, isToolchanger, multiFilament, nozzleCount, nozzleWhere } from "@shared/nozzles";
 import { machineFor, reportsNozzleOf, sameSize, sizesOf, slicedSizes } from "@shared/nozzle-sizes";
 import { stemOf, tidyPlateName, uniqueNames } from "@shared/plate-name";
+import { sliceWarnings } from "@shared/slice-words";
 import type { PrinterBed } from "@shared/geometry/printers";
 import { lookOf, isAccent } from "@shared/printer-look";
 import { bedTypeOf } from "@shared/print-settings";
@@ -132,6 +133,7 @@ export function toPlateView(plate: PlateRow): PlateView {
     taskName: plate.taskName,
     error: plate.error,
     errorDetail: plate.errorDetail,
+    warnings: sliceWarnings(plate.warnings),
     printError: plate.printError,
     sendQueued: Boolean(plate.sendOptions),
     sendError: plate.sendError,

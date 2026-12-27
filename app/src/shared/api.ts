@@ -318,6 +318,8 @@ export type PlateView = {
   /** Why slicing failed, and the slicer's own words. */
   error: string | null;
   errorDetail: string | null;
+  /** What the slicer warned about in its last slice, in plain words. */
+  warnings: string[];
   /** Why the printer stopped. */
   printError: string | null;
   /** "Send to print" was asked for: it goes to the printer as soon as it is sliced. */
