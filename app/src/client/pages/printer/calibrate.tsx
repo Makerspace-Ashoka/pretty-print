@@ -154,7 +154,13 @@ function NewTest({ printer, data, from, onSent, onClose }: { printer: PrinterVie
       </div>
 
       <div className="flex flex-col gap-2.5">
-        <Select label="Test" value={test} onChange={setTest} options={tests.map((t) => ({ value: t.id, label: t.name, hint: t.blurb }))} hint={spec.blurb} />
+        <Select
+          label="Test"
+          value={test}
+          onChange={setTest}
+          options={tests.map((t) => ({ value: t.id, label: t.name, hint: t.blurb, group: t.kind === "print" ? "Test prints" : "Calibration" }))}
+          hint={spec.blurb}
+        />
         {spec.range && (
           <div className="flex flex-col gap-1.5">
             <div className={`grid gap-2.5 ${spec.range.step ? "grid-cols-3" : "grid-cols-2"}`}>
@@ -357,7 +363,7 @@ function RunRow({ code, run, data }: { code: string; run: CalibrationView; data:
         </div>
         {action && (
           <Button size="s" kind={action === "pick" && !open ? "plain" : "ghost"} trail={open ? "up" : "down"} aria-expanded={open} aria-controls={panel} onClick={() => setOpen((o) => !o)}>
-            {action === "pick" ? (run.test === "bambu-auto-pa" ? "Result" : "Pick result") : "Values"}
+            {action === "pick" ? (run.test === "bambu-auto-pa" ? "Result" : "Pick result") : action === "check" ? "What to check" : "Values"}
           </Button>
         )}
       </div>
@@ -411,19 +417,21 @@ function PickResult({ code, run }: { code: string; run: CalibrationView }) {
   );
 }
 
-/** A test whose result is the printer's or the process's, not the filament's: its values to read off, nothing to save. */
+/** A test whose result is the printer's or the process's, not the filament's: its values to read off, nothing to save. A test print has only what to check. */
 function ValueList({ run }: { run: CalibrationView }) {
   return (
     <div className="flex flex-col gap-2.5 border-t-2 border-dashed border-rule pt-2.5">
       <p className="m-0 text-[0.86rem] leading-snug text-quiet">{TESTS[run.test].lookFor}</p>
-      <ul className="m-0 grid max-h-[16rem] list-none grid-cols-2 gap-1 overflow-y-auto p-0 sm:grid-cols-3">
-        {run.values.map((v, i) => (
-          <li key={i} className="flex min-w-0 flex-col px-2 py-1 leading-tight">
-            <span className="tnum text-[0.98rem] font-semibold">{v.label}</span>
-            <span className="truncate text-[0.74rem] text-quiet">{v.where}</span>
-          </li>
-        ))}
-      </ul>
+      {run.values.length > 0 && (
+        <ul className="m-0 grid max-h-[16rem] list-none grid-cols-2 gap-1 overflow-y-auto p-0 sm:grid-cols-3">
+          {run.values.map((v, i) => (
+            <li key={i} className="flex min-w-0 flex-col px-2 py-1 leading-tight">
+              <span className="tnum text-[0.98rem] font-semibold">{v.label}</span>
+              <span className="truncate text-[0.74rem] text-quiet">{v.where}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

@@ -16,6 +16,8 @@ export type Option<T extends string = string> = {
   /** A picture before the label: a swatch, an icon. */
   lead?: ReactNode;
   disabled?: boolean;
+  /** A heading the option sits under in the menu; options of one group must be next to each other. */
+  group?: string;
 };
 
 /** The menu that drops down, shared by every select. */
@@ -52,6 +54,13 @@ function Item({ value, label, hint, lead, disabled }: Option) {
       </Base.ItemIndicator>
     </Base.Item>
   );
+}
+
+/** Options by group, in the order the groups first come. */
+function groupsOf<T extends string>(options: Option<T>[]): [string, Option<T>[]][] {
+  const groups = new Map<string, Option<T>[]>();
+  for (const o of options) groups.set(o.group ?? "", [...(groups.get(o.group ?? "") ?? []), o]);
+  return [...groups];
 }
 
 /** Pick one. With `label` it is a form field; without, a bare control for toolbars. */
@@ -128,9 +137,16 @@ export function Select<T extends string>({
           </Base.Trigger>
         )}
         <Menu minWidth={look === "add" ? "min-w-[12rem]" : undefined}>
-          {options.map((o) => (
-            <Item key={o.value} {...o} />
-          ))}
+          {options.some((o) => o.group)
+            ? groupsOf(options).map(([name, list]) => (
+                <Base.Group key={name} className="[&+&]:mt-1.5 [&+&]:border-t-2 [&+&]:border-dashed [&+&]:border-rule [&+&]:pt-1.5">
+                  <Base.Label className="px-2.5 pb-0.5 pt-1 text-[0.72rem] font-semibold uppercase tracking-[0.06em] text-quiet">{name}</Base.Label>
+                  {list.map((o) => (
+                    <Item key={o.value} {...o} />
+                  ))}
+                </Base.Group>
+              ))
+            : options.map((o) => <Item key={o.value} {...o} />)}
         </Menu>
       </Base.Root>
     </Field>

@@ -88,9 +88,10 @@ export function calibrationInput(c: { test: CalibrationTest; profileId: string; 
 export const LIVE_RUN = new Set<CalibrationStatus>(["slicing", "sending", "printing"]);
 export const anyLive = (runs: readonly Pick<CalibrationView, "status">[] | undefined) => Boolean(runs?.some((r) => LIVE_RUN.has(r.status)));
 
-/** What a run in the list offers: a result to pick and save, values to look at, or nothing yet. */
-export function runAction(run: Pick<CalibrationView, "status" | "test" | "values">): "pick" | "reference" | null {
+/** What a run in the list offers: a result to pick and save, values to look at, what to check on a test print, or nothing yet. */
+export function runAction(run: Pick<CalibrationView, "status" | "test" | "values">): "pick" | "reference" | "check" | null {
   if (run.status !== "printed" && run.status !== "saved") return null;
+  if (TESTS[run.test].kind === "print") return "check";
   if (run.values.length === 0) return null;
   if (run.status === "saved") return null;
   return TESTS[run.test].saves ? "pick" : "reference";

@@ -80,6 +80,8 @@ describe("runs", () => {
     expect(runAction({ status: "printing", test: "flow-yolo", values })).toBeNull();
     expect(runAction({ status: "saved", test: "flow-yolo", values })).toBeNull();
     expect(runAction({ status: "printed", test: "bambu-auto-pa", values: [] })).toBeNull();
+    expect(runAction({ status: "printed", test: "print-benchy", values: [] })).toBe("check");
+    expect(runAction({ status: "printing", test: "print-benchy", values: [] })).toBeNull();
   });
   it("names the saved value", () => {
     expect(chosenWords({ chosen: 1.05, values })).toBe("+5");

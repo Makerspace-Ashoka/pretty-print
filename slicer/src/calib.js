@@ -1,7 +1,8 @@
 /**
  * Calibration prints.
  *
- * Neither slicer's CLI has a calibration mode, but both ship the test models (resources/calib). Each test here
+ * Neither slicer's CLI has a calibration mode, but both ship the test models (resources/calib), and the test
+ * prints (Benchy, the cubes: resources/model and resources/handy_models), which are sliced as they are. Each test here
  * takes one of them, varies a setting per object, per layer (custom G-code before a layer) or per height band
  * (layer ranges), and says which value ended up where. server.js slices what this builds like any plate.
  *
@@ -42,6 +43,14 @@ export const SPECS = {
   vfa: { range: { unit: "mm/s", decimals: 0, min: 10, max: 500, step: true, minStep: 5, maxValues: 40 } },
   "input-shaping": { orca: true, range: { unit: "Hz", decimals: 0, min: 5, max: 200, step: false, maxValues: 200 } },
   cornering: { orca: true, range: { unit: "mm/s", decimals: 1, min: 0.5, max: 50, step: false, maxValues: 200 } },
+  "print-cube": { range: null },
+  "print-benchy": { range: null },
+  "print-voron-cube": { range: null },
+  "print-ksr": { range: null },
+  "print-stringing": { range: null },
+  "print-tolerance": { range: null },
+  "print-calicat": { range: null },
+  "print-bunny": { range: null },
 };
 export const TESTS = Object.keys(SPECS);
 
@@ -83,6 +92,8 @@ export function rangeProblem(test, r) {
 
 const BAMBU_CALIB = process.env.BAMBU_CALIB ?? "/opt/bambu-studio/resources/calib";
 const ORCA_CALIB = process.env.ORCA_CALIB ?? "/opt/orca-slicer/resources/calib";
+const BAMBU_MODELS = process.env.BAMBU_MODELS ?? "/opt/bambu-studio/resources/model";
+const ORCA_MODELS = process.env.ORCA_MODELS ?? "/opt/orca-slicer/resources/handy_models";
 
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 const MINUS = "\u2212";
@@ -219,7 +230,7 @@ async function drcAsMesh(file, ctx) {
 }
 
 async function modelMesh(file, ctx) {
-  if (!fs.existsSync(file)) throw bad("This slicer does not have that calibration model", 422);
+  if (!fs.existsSync(file)) throw bad("This slicer does not have that model", 422);
   return file.endsWith(".drc") ? drcAsMesh(file, ctx) : readMesh(file);
 }
 
@@ -513,7 +524,54 @@ const cornering = (ctx) =>
     process: { outer_wall_speed: "150", wall_loops: "1", sparse_infill_density: "0%", top_shell_layers: "0" },
   });
 
+/**
+ * Test prints: models the slicers ship for trying a printer out, printed as they are with the profile. Each is
+ * one or more files side by side on the bed's middle (`gap` mm apart along X), scaled by `scale`. The cube is
+ * the slicer's own: Bambu Studio's on a Bambu printer, Orca's on the others.
+ */
+const TEST_PRINTS = {
+  "print-cube": (engine) => (engine === "orca" ? [{ file: path.join(ORCA_MODELS, "OrcaCube_v2.drc"), name: "Orca cube" }] : [{ file: path.join(BAMBU_MODELS, "Bambu_Cube.stl"), name: "Bambu cube" }]),
+  "print-benchy": () => [{ file: path.join(BAMBU_MODELS, "3DBenchy.stl"), name: "3DBenchy" }],
+  "print-voron-cube": () => [{ file: path.join(ORCA_MODELS, "Voron_Design_Cube_v7.drc"), name: "Voron design cube" }],
+  "print-ksr": () => [{ file: path.join(BAMBU_MODELS, "ksr_FDMTest.stl"), name: "KSR FDM test" }],
+  "print-stringing": () => [{ file: path.join(ORCA_MODELS, "Orca_stringhell.drc"), name: "stringing test" }],
+  "print-tolerance": () => [
+    { file: path.join(ORCA_MODELS, "OrcaToleranceTest.drc"), name: "tolerance test" },
+    { file: path.join(ORCA_MODELS, "OrcaPlug_v2.drc"), name: "tolerance plug" },
+  ],
+  "print-calicat": () => [{ file: path.join(ORCA_MODELS, "calicat.drc"), name: "calicat" }],
+  "print-bunny": () => [{ file: path.join(ORCA_MODELS, "Stanford_Bunny.drc"), name: "Stanford bunny", scale: 0.5 }],
+};
+
+async function testPrint(ctx) {
+  const parts = TEST_PRINTS[ctx.test](ctx.engine);
+  const gap = 8;
+  const meshes = await Promise.all(parts.map((p) => modelMesh(p.file, ctx)));
+  const sizes = meshes.map((m, i) => {
+    const { min, max } = boundsOf(m);
+    const s = parts[i].scale ?? 1;
+    return { min, max, s, width: (max[0] - min[0]) * s, depth: (max[1] - min[1]) * s };
+  });
+  const total = sizes.reduce((w, b) => w + b.width, 0) + gap * (sizes.length - 1);
+  const bed = bedSize(ctx.machine);
+  if (bed && (total > bed[0] - 10 || Math.max(...sizes.map((b) => b.depth)) > bed[1] - 10)) throw bad("That test print does not fit this printer's bed", 422);
+  let x = ctx.bed[0] - total / 2;
+  const objects = parts.map((p, i) => {
+    const { min, max, s, width } = sizes[i];
+    const centre = [x + width / 2, ctx.bed[1]];
+    x += width + gap;
+    return {
+      name: p.name,
+      mesh: meshes[i],
+      filament: ctx.slot,
+      transform: [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, centre[0] - ((min[0] + max[0]) / 2) * s, centre[1] - ((min[1] + max[1]) / 2) * s, -min[2] * s, 1],
+    };
+  });
+  return { objects, customGcodes: [], processOverrides: {}, filamentOverrides: {}, values: [] };
+}
+
 const BUILDERS = {
+  ...Object.fromEntries(Object.keys(TEST_PRINTS).map((id) => [id, testPrint])),
   "flow-yolo": (ctx) => yoloTest(ctx, false),
   "flow-yolo-fine": (ctx) => yoloTest(ctx, true),
   "pa-pattern": paPatternTest,

@@ -261,7 +261,8 @@ async function makeAndSend(ctx: Context) {
     const result = await calibrateSlice(request);
     output = result.output;
     const values = cleanValues(result.values);
-    if (values.length === 0) throw new SlicerError("The slicer did not say which values it printed.");
+    // A test print holds no values: it is only looked over.
+    if (values.length === 0 && spec.kind === "calibration") throw new SlicerError("The slicer did not say which values it printed.");
     const [moved] = await db
       .update(calibrations)
       .set({ values, outputPath: output, status: "sending" })

@@ -5,7 +5,8 @@
  * Neither slicer's CLI has a calibration mode. The slicer service builds each
  * test from the models Bambu Studio and Orca ship (resources/calib), varying
  * a setting per object, per layer (custom G-code) or per height band (layer
- * ranges), then slices it as any plate. It answers the values it printed, in
+ * ranges), then slices it as any plate. Test prints (Benchy, the cubes) are
+ * models the slicers ship too, sliced with the profile and nothing changed. It answers the values it printed, in
  * order, so what the page offers to pick is always what is on the bed.
  */
 
@@ -22,6 +23,14 @@ export const CALIBRATION_TESTS = [
   "input-shaping",
   "cornering",
   "bambu-auto-pa",
+  "print-cube",
+  "print-benchy",
+  "print-voron-cube",
+  "print-ksr",
+  "print-stringing",
+  "print-tolerance",
+  "print-calicat",
+  "print-bunny",
 ] as const;
 export type CalibrationTest = (typeof CALIBRATION_TESTS)[number];
 
@@ -45,10 +54,12 @@ export type RangeSpec = {
 
 export type TestSpec = {
   id: CalibrationTest;
+  /** calibration: a value to find; print: a model the slicers ship, printed as it is with the profile, to look over. */
+  kind: "calibration" | "print";
   name: string;
   /** One line under its name in the picker. */
   blurb: string;
-  /** What to look for once it has printed, shown with the result picker. */
+  /** What to look for once it has printed, shown with the result picker (or on its own, for a test print). */
   lookFor: string;
   reach: Reach;
   /** Null: nothing to choose before sending (YOLO flow, the printer's own test). */
@@ -65,6 +76,7 @@ export type TestSpec = {
 export const TESTS: Record<CalibrationTest, TestSpec> = {
   "flow-yolo": {
     id: "flow-yolo",
+    kind: "calibration",
     name: "Flow rate, YOLO",
     blurb: "Orca's YOLO test: eleven blocks from −0.05 to +0.05 on the saved flow ratio. Start here.",
     lookFor: "The block whose top is smoothest, with no gaps between lines and no ridges. Its offset is on it.",
@@ -75,6 +87,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   "flow-yolo-fine": {
     id: "flow-yolo-fine",
+    kind: "calibration",
     name: "Flow rate, YOLO perfectionist",
     blurb: "Sixteen blocks 0.005 apart, −0.04 to +0.035. Run it after the first one is saved.",
     lookFor: "The block whose top is smoothest. Its offset is on it.",
@@ -85,6 +98,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   "pa-pattern": {
     id: "pa-pattern",
+    kind: "calibration",
     name: "Pressure advance pattern",
     blurb: "Orca's PA pattern: a row of chevrons, each printed with the next pressure advance value.",
     lookFor: "The chevron with the sharpest corner, with no bulge and no gap at the tip. Count from the left; every other one has its value written above it.",
@@ -95,6 +109,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   "temp-tower": {
     id: "temp-tower",
+    kind: "calibration",
     name: "Temperature tower",
     blurb: "One block for every 5 °C, hottest at the bottom.",
     lookFor: "The block with the cleanest overhangs and bridges and the least stringing. Its temperature is on it.",
@@ -106,6 +121,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   "max-flow": {
     id: "max-flow",
+    kind: "calibration",
     name: "Max volumetric speed",
     blurb: "A vase whose flow rises every millimetre until the hotend can't keep up.",
     lookFor: "The height where the walls first turn rough or thin. Measure it from the bed.",
@@ -116,6 +132,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   retraction: {
     id: "retraction",
+    kind: "calibration",
     name: "Retraction tower",
     blurb: "Two pillars whose retraction grows every millimetre.",
     lookFor: "The lowest height where the strings between the pillars stop. Measure it from the bed.",
@@ -126,6 +143,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   vfa: {
     id: "vfa",
+    kind: "calibration",
     name: "VFA speed test",
     blurb: "A tower printed faster every 5 mm, for the fine vertical ripples some speeds make.",
     lookFor: "The bands with ripples: speeds to stay away from. Nothing is saved.",
@@ -136,6 +154,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   "input-shaping": {
     id: "input-shaping",
+    kind: "calibration",
     name: "Input shaping frequency",
     blurb: "A ringing tower whose shaper frequency rises with height.",
     lookFor: "The height with the least ringing after the corners. Put its frequency in the printer's config.",
@@ -146,6 +165,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   cornering: {
     id: "cornering",
+    kind: "calibration",
     name: "Cornering",
     blurb: "Square corner velocity (Klipper) or jerk (Marlin) rising with height.",
     lookFor: "The highest height whose corners are still clean. Put its value in the printer's config.",
@@ -156,6 +176,7 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
   },
   "bambu-auto-pa": {
     id: "bambu-auto-pa",
+    kind: "calibration",
     name: "Auto Flow Dynamics",
     blurb: "The printer's own pressure advance test: it prints lines and measures them itself.",
     lookFor: "The K value the printer found.",
@@ -163,6 +184,94 @@ export const TESTS: Record<CalibrationTest, TestSpec> = {
     range: null,
     saves: "pressure_advance",
     sliced: false,
+  },
+  "print-cube": {
+    id: "print-cube",
+    kind: "print",
+    name: "Calibration cube",
+    blurb: "Bambu Studio's cube on a Bambu printer, Orca's cube on the others: 30 mm on each side.",
+    lookFor: "Measure each side with calipers: 30.00 mm is right. Check the corners for bulges and the top for gaps.",
+    reach: "all",
+    range: null,
+    saves: null,
+    sliced: true,
+  },
+  "print-benchy": {
+    id: "print-benchy",
+    kind: "print",
+    name: "3DBenchy",
+    blurb: "The little boat: overhangs, bridges, small holes and fine text in one print.",
+    lookFor: "The bow's overhang, the cabin roof's bridge, the round windows, the chimney's hole and the name on the stern.",
+    reach: "all",
+    range: null,
+    saves: null,
+    sliced: true,
+  },
+  "print-voron-cube": {
+    id: "print-voron-cube",
+    kind: "print",
+    name: "Voron design cube",
+    blurb: "A 30 mm cube with overhangs, a bridge, a hole and fine detail.",
+    lookFor: "Its sides should measure 30.00 mm. Look at the overhangs, the bridge and how round the hole is.",
+    reach: "all",
+    range: null,
+    saves: null,
+    sliced: true,
+  },
+  "print-ksr": {
+    id: "print-ksr",
+    kind: "print",
+    name: "KSR FDM test",
+    blurb: "A torture test: a 45° overhang, a stepped cone, thin spikes on top and a tall block. 92 mm tall.",
+    lookFor: "The underside of the overhang, the steps' edges, whether the thin spikes stand up straight, and the block's walls.",
+    reach: "all",
+    range: null,
+    saves: null,
+    sliced: true,
+  },
+  "print-stringing": {
+    id: "print-stringing",
+    kind: "print",
+    name: "Stringing test",
+    blurb: "Orca's string hell: three tall spires, so every travel between them can string.",
+    lookFor: "Hairs and blobs between the spires. Clean: retraction and temperature are right.",
+    reach: "all",
+    range: null,
+    saves: null,
+    sliced: true,
+  },
+  "print-tolerance": {
+    id: "print-tolerance",
+    kind: "print",
+    name: "Tolerance test",
+    blurb: "Orca's tolerance test: six hex holes, 0 to 0.4 mm loose, and the hex plug that goes in them.",
+    lookFor: "The tightest hole the plug still goes into by hand. The number under it is the gap parts in this filament need to fit.",
+    reach: "all",
+    range: null,
+    saves: null,
+    sliced: true,
+  },
+  "print-calicat": {
+    id: "print-calicat",
+    kind: "print",
+    name: "Calibration cat",
+    blurb: "Calicat: a small cat, 35 mm tall, with flat faces, an overhanging tail and pointed ears.",
+    lookFor: "It should stand 35.00 mm tall. Look at the tips of the ears and under the tail.",
+    reach: "all",
+    range: null,
+    saves: null,
+    sliced: true,
+  },
+  "print-bunny": {
+    id: "print-bunny",
+    kind: "print",
+    name: "Stanford bunny",
+    blurb: "A smooth, rounded shape, at half size (60 mm): shows layer lines, seams and gentle overhangs.",
+    lookFor: "Where the seam lands, how even the layers look across its back, and the overhang under its chin.",
+    reach: "all",
+    range: null,
+    saves: null,
+    sliced: true,
   },
 };
 
