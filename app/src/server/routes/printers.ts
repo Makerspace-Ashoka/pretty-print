@@ -67,6 +67,7 @@ import {
   type Accent,
   type PrinterLook,
 } from "@shared/printer-look";
+import { zMovesOf } from "@shared/machine-settings";
 import {
   PRINTER_NAME_MAX,
   tidyPrinterName,
@@ -100,6 +101,8 @@ function toView(p: Printer, job: PrinterJobView | null, lastOutside: OutsideRunV
     nozzles: sizesOf(p),
     reportsNozzle: reportsNozzleOf(p),
     machinePreset: p.machinePreset,
+    // TODO(machine settings): the admin's choice from printers.z_moves first.
+    zMoves: zMovesOf(p.brand, p.model),
     accent: accentOf(p),
     look: p.look ?? lookOf(p.brand, p.model),
     bed: bedOf(p),

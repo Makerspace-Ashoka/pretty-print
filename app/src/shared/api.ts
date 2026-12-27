@@ -1,5 +1,6 @@
 import type { RunFilament } from "./history";
 import type { PrinterBed } from "./geometry/printers";
+import type { ZMoves } from "./machine-settings";
 import type { ModelFormat } from "./geometry/types";
 import type { PrinterState } from "./printer-state";
 import type { Accent, PrinterLook } from "./printer-look";
@@ -539,6 +540,8 @@ export type PrinterView = {
   accent: Accent;
   look: PrinterLook;
   bed: PrinterBed;
+  /** What moves in Z: the admin's choice in Printer settings, else the model's (zMovesOf). The Z jog arrows follow it. */
+  zMoves: ZMoves;
   bedType: string;
   host: string;
   serial: string;

@@ -88,6 +88,7 @@ const printer = (more: Partial<PrinterView> = {}): PrinterView => ({
   accent: "yellow",
   look: { base: "bambu-p2", extruders: 1, ams: true, spools: 0 },
   bed: { name: "Bambu Lab P2S", width: 256, depth: 256, height: 256, excludeAreas: [], keepClearAreas: [] },
+  zMoves: "bed",
   bedType: "Textured PEI Plate",
   host: "10.0.0.2",
   serial: "X",
