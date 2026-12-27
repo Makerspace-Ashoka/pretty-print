@@ -34,6 +34,7 @@ import { Trays } from "../printers/trays";
 import { jobShownOf, onlineOf } from "../printers/words";
 
 import { ConfigBackups } from "./config-backups";
+import { PrinterSettings, PrinterSettingsButton } from "./machine-settings";
 import { NozzleSection } from "./nozzles";
 import { ProfileSections } from "./profiles";
 
@@ -92,6 +93,9 @@ function useTwoColumns() {
 
 function Printer({ printer }: { printer: PrinterView }) {
   const [settingUp, setSettingUp] = useState(false);
+  /** When Printer settings was opened (a fresh draft each time), or null. */
+  const [settingsAt, setSettingsAt] = useState<number | null>(null);
+  const openSettings = () => setSettingsAt(Date.now());
   const wide = useTwoColumns();
   const menu = usePrinterMenu(printer, { page: true, onSetUp: () => setSettingUp(true) });
   const shown = jobShownOf(printer);
@@ -108,10 +112,11 @@ function Printer({ printer }: { printer: PrinterView }) {
       }
     >
       <div {...menu} className="grid items-start gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-        {/* On a phone the page is one column: E-stop and Sync now come first, above the camera. */}
+        {/* On a phone the page is one column: E-stop, Sync now and the settings gear come first, above the camera. */}
         <div className="flex items-center justify-end gap-2 lg:hidden">
           <EStop printer={printer} />
           <SyncButton printers={[printer]} label="Sync now" />
+          <PrinterSettingsButton onOpen={openSettings} />
         </div>
         <Left printer={printer} settings={wide} />
         <div className="flex min-w-0 flex-col gap-6">
@@ -126,6 +131,7 @@ function Printer({ printer }: { printer: PrinterView }) {
               <div className="flex items-center gap-2">
                 <EStop printer={printer} />
                 <SyncButton printers={[printer]} label="Sync now" />
+                <PrinterSettingsButton onOpen={openSettings} />
               </div>
             </div>
           </header>
@@ -141,17 +147,18 @@ function Printer({ printer }: { printer: PrinterView }) {
 
           {printer.configured && <Controls printer={printer} />}
 
-          <MaintenanceSection printer={printer} />
-
           <Lan printer={printer} onChange={() => setSettingUp(true)} />
 
           {printer.link === "moonraker" && printer.configured && <ConfigBackups printer={printer} />}
+
+          <MaintenanceSection printer={printer} />
 
           {!wide && <SettingsFold printer={printer} />}
         </div>
       </div>
       <PrinterHistory printer={printer} />
       <SetUp printer={printer} open={settingUp} onClose={() => setSettingUp(false)} />
+      <PrinterSettings printer={printer} opened={settingsAt} onClose={() => setSettingsAt(null)} />
     </Page>
   );
 }

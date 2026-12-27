@@ -1,5 +1,5 @@
 import type { PlateRect, PrinterBed } from "@shared/geometry/printers";
-import { BED_MAX, GCODE_KEYS, GCODE_MAX, KEYS_MAX, MACHINE_FIELDS, MACHINE_FIELD_KEYS, VALUES_MAX, VALUE_MAX, bedFromArea, isLockedMachineKey } from "@shared/machine-settings";
+import { BED_MAX, GCODE_MAX, isGcodeKey, KEYS_MAX, MACHINE_FIELDS, MACHINE_FIELD_KEYS, VALUES_MAX, VALUE_MAX, bedFromArea, isLockedMachineKey } from "@shared/machine-settings";
 import { isNumberText, nameOfKey, sameValue } from "@shared/profile-fields";
 import type { Overrides, ProfileValue } from "@shared/profiles";
 
@@ -31,7 +31,7 @@ export function checkMachineOverrides(input: Overrides, stock: Overrides): Overr
     if (!(key in stock) && !MACHINE_FIELD_KEYS.has(key)) throw bad(`${name} is not a setting this printer has.`);
     const list = asList(value);
     if (list.length > VALUES_MAX) throw bad(`${name} has too many values.`);
-    const gcode = GCODE_KEYS.has(key);
+    const gcode = isGcodeKey(key);
     for (const text of list) {
       if (text.length > (gcode ? GCODE_MAX : VALUE_MAX)) throw bad(`${name} is too long.`);
       if (text.includes("\0") || CONTROL.test(text)) throw bad(`${name} has a character that is not allowed.`);

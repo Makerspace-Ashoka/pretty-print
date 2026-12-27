@@ -61,6 +61,8 @@ export const GCODE_SCRIPTS = [
   { key: "change_filament_gcode", label: "Filament change" },
 ] as const;
 export const GCODE_KEYS: ReadonlySet<string> = new Set(GCODE_SCRIPTS.map((s) => s.key));
+/** A key holding G-code (the six scripts above, and the rest the slicers keep, like time_lapse_gcode): it may span lines and be up to GCODE_MAX long. */
+export const isGcodeKey = (key: string) => GCODE_KEYS.has(key) || /_gcode$/.test(key);
 
 /** Placeholders worth knowing in a start script, for the G-code tab's little list. Inserted at the cursor when clicked. */
 export const GCODE_PLACEHOLDERS = [

@@ -56,6 +56,7 @@ import type {
 } from "@shared/api";
 import type { PrinterAction, PrinterControlInput, ToolheadInput } from "@shared/printer-controls";
 import type { BackupView, RestorePreview, RestoreResult } from "@shared/printer-backups";
+import type { MachineSettingsInput, MachineSettingsView } from "@shared/machine-settings";
 import { FILAMENTS, filamentsVersion, setFilaments, watchFilaments, type Filament } from "@shared/filaments";
 import type { PlateStatus, SettablePlateStatus } from "@shared/status";
 import type { TempSample } from "@shared/printer-temps";
@@ -150,6 +151,8 @@ export const keys = {
   plate: (code: string) => ["plates", "one", code] as const,
   printers: ["printers"] as const,
   backups: (code: string) => ["printer-backups", code] as const,
+  /** Not under "printers": the live printer news every few seconds must not refetch it while someone edits. */
+  machine: (code: string) => ["printer-machine", code] as const,
   printOptions: ["print-options"] as const,
   catalogue: ["printer-catalogue"] as const,
   roles: ["roles"] as const,
@@ -762,6 +765,27 @@ export function useForgetApiKey() {
   return useMutation({
     mutationFn: (code: string) => request<PrinterView>(`/printers/${encodeURIComponent(code)}/api-key`, { method: "DELETE" }),
     onSettled: () => client.invalidateQueries({ queryKey: keys.printers }),
+  });
+}
+
+/* ---------- a printer's machine settings (admins) ---------- */
+
+const machinePath = (code: string) => `/printers/${encodeURIComponent(code)}/machine`;
+
+/** The stock machine preset and the admin's changes to it, fetched when the Printer settings box opens. */
+export const useMachineSettings = (code: string, enabled: boolean) =>
+  useQuery({ queryKey: keys.machine(code), queryFn: () => request<MachineSettingsView>(machinePath(code)), enabled, staleTime: 0, refetchOnWindowFocus: false });
+
+/** Save the whole set of changes. The printers list refetches, so the bed and the Z arrows follow. */
+export function useSaveMachineSettings() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ code, input }: { code: string; input: MachineSettingsInput }) => request<MachineSettingsView>(machinePath(code), { method: "PUT", json: input }),
+    onSuccess: (view, { code }) => {
+      client.setQueryData(keys.machine(code), view);
+      void client.invalidateQueries({ queryKey: keys.printers });
+      void client.invalidateQueries({ queryKey: keys.printOptions });
+    },
   });
 }
 

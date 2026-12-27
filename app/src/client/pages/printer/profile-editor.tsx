@@ -1,19 +1,20 @@
-import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { useResolvedPreset, usePatchColour, usePatchProfile } from "@client/lib/profiles";
-import { Button, IconButton } from "@client/ui/button";
-import { Checkbox, Switch } from "@client/ui/checkbox";
-import { SearchField, TextField, boxClass } from "@client/ui/fields";
+import { Button } from "@client/ui/button";
+import { Switch } from "@client/ui/checkbox";
+import { SearchField, TextField } from "@client/ui/fields";
 import { Dialog } from "@client/ui/overlay";
 import { Select, Swatch } from "@client/ui/select";
 import { Skeleton } from "@client/ui/surface";
 import { Tabs } from "@client/ui/tabs";
 import { useToast } from "@client/ui/toast";
-import { OTHERS, colourGroupsOf, diffOverrides, fieldsOf, firstOf, isNumberText, isOn, isSplit, sameValue, tabsFor, withSlicerDefaults, writeAll, writeAt, type ProfileField } from "@shared/profile-fields";
+import { OTHERS, colourGroupsOf, diffOverrides, fieldsOf, sameValue, tabsFor, withSlicerDefaults, type ProfileField } from "@shared/profile-fields";
 import { basedOnOther, presetName } from "@shared/preset-names";
 import type { Overrides, ProfileColourView, ProfileValue, ProfileView } from "@shared/profiles";
 
 import { profileColourLook } from "./colours";
+import { FieldRow, Groups, badNumber, groupsOf } from "./setting-fields";
 
 /** What is being edited: a profile, or one colour of a filament profile. `opened` tells one opening from the next. */
 export type EditTarget = { profile: ProfileView; colour?: ProfileColourView; opened: number };
@@ -48,8 +49,6 @@ function sameOverrides(a: Overrides, b: Overrides) {
   const ka = Object.keys(a);
   return ka.length === Object.keys(b).length && ka.every((k) => sameValue(a[k], b[k]));
 }
-
-const badNumber = (f: ProfileField, v: ProfileValue | undefined) => f.kind === "number" && v !== undefined && [v].flat().some((x) => x !== "" && !isNumberText(x));
 
 function Editor({
   code,
@@ -230,111 +229,5 @@ function Editor({
         </div>
       </div>
     </Dialog>
-  );
-}
-
-type FieldGroup = { title: string; fields: ProfileField[]; /** One column, for raw keys and long values. */ wide?: boolean };
-
-/** A tab's fields in their small groups, in the order they are listed. */
-function groupsOf(fields: ProfileField[]): FieldGroup[] {
-  const out: FieldGroup[] = [];
-  for (const f of fields) {
-    const last = out[out.length - 1];
-    if (last && last.title === f.group) last.fields.push(f);
-    else out.push({ title: f.group, fields: [f] });
-  }
-  return out;
-}
-
-/** Small labelled groups with a thin rule between them; two columns on a wide screen. */
-function Groups({ groups, row }: { groups: FieldGroup[]; row: (f: ProfileField) => ReactNode }) {
-  return (
-    <div className="flex flex-col divide-y divide-rule/70">
-      {groups.map((g) => (
-        <section key={g.title} aria-label={g.title} className="py-3 first:pt-0 last:pb-0">
-          <h4 className="m-0 mb-1.5 text-[0.74rem] font-semibold uppercase tracking-[0.06em] text-faint">{g.title}</h4>
-          <div className={g.wide ? "flex flex-col" : "grid gap-x-6 sm:grid-cols-2"}>{g.fields.map(row)}</div>
-        </section>
-      ))}
-    </div>
-  );
-}
-
-const said = (v: string) => (v === "nil" ? "Not set" : v);
-
-/** One setting: its name, its box (or a box per extruder when they differ), and ↺ once changed. */
-function FieldRow({
-  field,
-  value,
-  inherited,
-  edited,
-  changed,
-  onSet,
-  onReset,
-}: {
-  field: ProfileField;
-  value: ProfileValue | undefined;
-  inherited: ProfileValue | undefined;
-  /** In the draft, even if it matches what it inherits (while typing). */
-  edited: boolean;
-  changed: boolean;
-  onSet: (v: ProfileValue) => void;
-  onReset: () => void;
-}) {
-  const id = useId();
-  const like = inherited ?? value;
-  const split = isSplit(value) || isSplit(inherited);
-  const others = field.tab === OTHERS;
-
-  const box = (text: string, placeholder: string, write: (t: string) => void, label: string, i?: number) => {
-    const bad = field.kind === "number" && text !== "" && !isNumberText(text);
-    const long = field.kind === "text" && (text.length > 48 || text.includes("\n") || placeholder.length > 48 || placeholder.includes("\n"));
-    const common = {
-      id: i === undefined ? id : `${id}-${i}`,
-      "aria-label": label,
-      "aria-invalid": bad || undefined,
-      value: text,
-      placeholder,
-    };
-    const look = `${boxClass(bad)} min-w-0 w-full px-2.5 text-[0.9rem] ${field.kind === "number" ? "tnum" : ""}`;
-    return long ? (
-      <textarea key={common.id} {...common} rows={3} className={`${look} resize-y py-1.5 font-mono text-[0.8rem] leading-snug`} onChange={(e) => write(e.target.value)} />
-    ) : (
-      <input key={common.id} {...common} inputMode={field.kind === "number" ? "decimal" : undefined} className={`${look} h-9`} onChange={(e) => write(e.target.value)} />
-    );
-  };
-
-  let control: ReactNode;
-  if (field.kind === "bool") {
-    control = <Checkbox checked={isOn(firstOf(value))} label={field.label} onChange={(next) => onSet(writeAll(like, next ? "1" : "0"))} />;
-  } else if (field.kind === "enum") {
-    const now = firstOf(value);
-    const options = [...(field.options ?? [])];
-    if (now && !options.some((o) => o.value === now)) options.push({ value: now, label: now });
-    control = <Select size="s" hideLabel label={field.label} value={now || null} onChange={(v) => onSet(writeAll(like, v))} options={options} />;
-  } else if (split) {
-    const from = (Array.isArray(inherited) ? inherited : (value as string[])) ?? [];
-    const list = edited && Array.isArray(value) ? value : from;
-    control = (
-      <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.min(list.length, 4)}, minmax(0, 1fr))` }}>
-        {list.map((x, i) => box(edited ? x : "", said(from[i] ?? ""), (t) => onSet(writeAt(list, i, t === "" ? (from[i] ?? "") : t)), `${field.label}, extruder ${i + 1}`, i))}
-      </div>
-    );
-  } else {
-    control = box(edited ? firstOf(value) : "", said(firstOf(inherited)), (t) => (t === "" ? onReset() : onSet(writeAll(like, t))), field.label);
-  }
-
-  return (
-    <div
-      className={`grid items-center gap-2.5 border-l-[3px] py-1 pl-2.5 ${others ? "grid-cols-[minmax(0,1fr)_minmax(0,15rem)_1.75rem]" : "grid-cols-[minmax(0,1fr)_minmax(0,9.5rem)_1.75rem]"} ${changed ? "border-flame" : "border-transparent"}`}
-    >
-      <label htmlFor={field.kind === "bool" || field.kind === "enum" ? undefined : split ? `${id}-0` : id} className="min-w-0" title={field.key}>
-        <span className={`text-[0.9rem] font-medium leading-tight ${changed ? "font-semibold text-text" : ""}`}>{field.label}</span>
-        {field.unit && <span className="ml-1 whitespace-nowrap text-[0.78rem] text-faint">{field.unit}</span>}
-        {others && <span className="block truncate font-mono text-[0.72rem] leading-tight text-faint">{field.key}</span>}
-      </label>
-      <div className="min-w-0">{control}</div>
-      {changed ? <IconButton size="s" icon="undo" label={`Back to ${inherited === undefined ? "not set" : said(firstOf(inherited))}`} onClick={onReset} /> : <span />}
-    </div>
   );
 }
