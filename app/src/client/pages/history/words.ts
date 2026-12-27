@@ -29,7 +29,7 @@ export function runLength(run: Pick<RunView, "startedAt" | "endedAt" | "status">
   return seconds >= 0 ? formatDuration(seconds) : null;
 }
 
-/** "1–15 of 312", then "16–65 of 312". */
+/** "1–10 of 312", then "11–60 of 312". */
 export function rangeLine(page: number, total: number) {
   if (total === 0) return "0 prints";
   const first = pageStart(page) + 1;

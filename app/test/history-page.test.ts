@@ -29,13 +29,14 @@ describe("history words", () => {
   });
 
   it("counts the range and the run's length", () => {
-    expect(rangeLine(1, 312)).toBe("1–15 of 312");
-    expect(rangeLine(2, 312)).toBe("16–65 of 312");
-    expect(rangeLine(7, 312)).toBe("266–312 of 312");
+    expect(rangeLine(1, 312)).toBe("1–10 of 312");
+    expect(rangeLine(2, 312)).toBe("11–60 of 312");
+    expect(rangeLine(7, 312)).toBe("261–310 of 312");
     expect(rangeLine(1, 9)).toBe("1–9 of 9");
-    expect(pageCount(15)).toBe(1);
-    expect(pageCount(16)).toBe(2);
-    expect(pageCount(312)).toBe(7);
+    expect(pageCount(10)).toBe(1);
+    expect(pageCount(11)).toBe(2);
+    expect(pageCount(312)).toBe(8);
+    expect(rangeLine(8, 312)).toBe("311–312 of 312");
     const startedAt = "2026-12-23T10:00:00Z";
     expect(runLength({ startedAt, endedAt: "2026-12-23T11:10:00Z", status: "printed" })).toBe("1 h 10 min");
     expect(runLength({ startedAt, endedAt: null, status: "printing" }, Date.parse("2026-12-23T10:14:00Z"))).toBe("14 min");

@@ -80,12 +80,12 @@ export type HistoryQuery = {
   /** ISO dates, inclusive by day. */
   from?: string;
   to?: string;
-  /** 1-based, newest first: the first page holds the last 15, each one after it 50 more. */
+  /** 1-based, newest first: the first page holds the last 10, each one after it 50 more. */
   page?: number;
 };
 
 /** The first page is short (the last few prints at a glance); the pages after it hold more. */
-export const FIRST_PAGE_SIZE = 15;
+export const FIRST_PAGE_SIZE = 10;
 export const PAGE_SIZE = 50;
 
 /** How many runs come before `page`. */
