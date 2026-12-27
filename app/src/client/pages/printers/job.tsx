@@ -207,7 +207,7 @@ export function JobSection({ printer }: { printer: PrinterView }) {
           <Who job={job} />
           {done && (
             <Button kind="ghost" size="s" className="mt-1" title="The printer said it finished, but it did not come out right" onClick={() => setFailing(true)}>
-              It failed
+              Mark as failed
             </Button>
           )}
           <Stats job={job} extra={[when(job.finishedAt) && `${end.word} ${when(job.finishedAt)}`, took != null ? `Took ${formatDuration(took)}` : null].filter((x): x is string => Boolean(x))} />

@@ -616,7 +616,7 @@ function Copies({ copies }: { copies: CopyView[] }) {
               )}
               {copy.state === "printed" && copy.plate && (
                 <Button kind="ghost" size="s" className="ml-auto" title={`Mark ${copy.plate.code} as failed`} onClick={() => setFailing(copy.plate!.code)}>
-                  It failed
+                  Mark as failed
                 </Button>
               )}
             </li>
@@ -810,7 +810,7 @@ function Actions({ job, onReject }: { job: JobView; onReject: (job: RejectTarget
   const failed = job.status === "done" && printedOn.length > 0 && (
     <>
       <Button icon="warning" title="The printer said it finished, but it did not come out right" onClick={() => setFailing(true)}>
-        It failed…
+        Mark as failed…
       </Button>
       <FailPlateDialog plates={printedOn} open={failing} onClose={() => setFailing(false)} />
     </>
