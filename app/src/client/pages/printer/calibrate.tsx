@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 
+import { usePrintOptions } from "@client/lib/api";
 import { useCalibrations, useSaveCalibrationResult, useStartCalibration } from "@client/lib/calibration";
 import { Badge } from "@client/ui/badge";
 import { Button } from "@client/ui/button";
@@ -8,17 +9,18 @@ import { Dialog } from "@client/ui/overlay";
 import { PartThumb } from "@client/ui/part-thumb";
 import { PixelIcon, type IconName } from "@client/ui/pixel/icons";
 import { Select, Swatch } from "@client/ui/select";
-import { Spool3D } from "@client/ui/spool";
 import { Skeleton } from "@client/ui/surface";
 import { Tabs } from "@client/ui/tabs";
 import type { Tone } from "@client/ui/status";
 import type { PrinterView } from "@shared/api";
 import { TESTS, rangeProblem, testsFor, type CalibrationStatus, type CalibrationTest, type CalibrationView } from "@shared/calibration";
 import { relativeTime } from "@shared/format";
-import { nozzleLabel } from "@shared/nozzles";
-import type { PrinterProfiles, ProfileView, TrayView } from "@shared/profiles";
+import { hasNozzleChoice, isToolchanger, mm, nozzleChoices, sameNozzleSize } from "@shared/nozzles";
+import type { PrinterProfiles, ProfileView } from "@shared/profiles";
 
-import { FIRST_TEST, LIVE_RUN, calibrationInput, chosenWords, defaultTray, extruderFor, parseRange, rangeText, runAction, stepWords, trayBlock, twoNozzles, type RangeText } from "./calibrate-logic";
+import { SendOptionsDialog, type SendFor } from "../plate/send";
+import { nozzleSizesOf } from "../plate-builder/choices";
+import { FIRST_TEST, LIVE_RUN, calibrationInput, chosenWords, defaultTray, parseRange, rangeText, runAction, stepWords, type RangeText } from "./calibrate-logic";
 import { profileColourLook } from "./colours";
 
 /** Where the box was opened from: the section's button (no profile) or a profile's menu. */
@@ -119,21 +121,51 @@ function NewTest({ printer, data, from, onSent, onClose }: { printer: PrinterVie
   const problem = spec.range ? rangeProblem(test, range) : null;
   const steps = stepWords(test, range);
 
-  // The spool: the matched one for this profile and colour, until another is picked.
+  // The nozzle size, as the slicer offers it: the printer's own until another is picked.
+  const option = usePrintOptions().data?.find((p) => p.code === printer.code);
+  const sizes = option ? nozzleSizesOf(option, printer) : [];
+  const [nozzle, setNozzle] = useState<string | null>(null);
+  const size = nozzle && sizes.some((z) => sameNozzleSize(z, nozzle)) ? nozzle : null;
+  const heads = printer.live ? nozzleChoices(printer, printer.live) : [];
+  const heldBy = (z: string) => [...heads.filter((h) => h.diameter != null && sameNozzleSize(h.diameter, z)).map((h) => h.label.replace(/ nozzle$/, "")), ...(heads.some((h) => h.swaps?.some((d) => sameNozzleSize(d, z))) ? ["Rack"] : [])].join(", ");
+
+  // The spool to start on in the send box: the matched one for this profile and colour.
   const trays = printer.link === "bambu" ? data.trays : [];
-  const trayKey = `${profile?.id ?? ""}|${colourId ?? ""}`;
-  const [pickedTray, setPickedTray] = useState<{ key: string; tray: number | null } | null>(null);
-  const tray = pickedTray && pickedTray.key === trayKey ? pickedTray.tray : defaultTray(trays, profile, colourId);
-  const extruder = extruderFor(trays, tray);
+  const tray = defaultTray(trays, profile, colourId);
+  // Spools, nozzles, hotends or toolheads to choose between: the send box asks, as it does for a plate.
+  const asks = printer.link === "bambu" || hasNozzleChoice(printer, printer.live) || isToolchanger(printer, printer.live);
+  const [asking, setAsking] = useState(false);
 
   const pickProfile = (id: string) => {
     setProfileId(id);
     setColourId(null);
     start.reset();
   };
-  const send = () => {
+  const go = (where: { tray: number | null; extruder: number | null; bedLevelling?: boolean; timelapse?: boolean }) => {
     if (!profile || problem || start.isPending) return;
-    start.mutate(calibrationInput({ test, profileId: profile.id, colourId, range, tray, extruder }), { onSuccess: onSent });
+    start.mutate(calibrationInput({ test, profileId: profile.id, colourId, range, nozzle: size, ...where }), {
+      onSuccess: () => {
+        setAsking(false);
+        onSent();
+      },
+    });
+  };
+  const send = () => {
+    if (!profile || problem) return;
+    if (!asks) return go({ tray: null, extruder: null });
+    start.reset();
+    setAsking(true);
+  };
+  const colour = profile?.colours.find((c) => c.id === colourId);
+  const look = colour ? profileColourLook(colour) : null;
+  const sendPlate: SendFor | null = profile && {
+    what: spec.name,
+    filament: profile.filamentType ?? "PLA",
+    colourName: look?.name ?? profile.name,
+    colourHex: look?.hex ?? "#ffffff",
+    nozzle: size,
+    pictureUrl: spec.kind === "print" ? `/test-prints/${spec.id}.png` : null,
+    filaments: [{ material: profile.filamentType ?? "PLA", colourName: look?.name ?? profile.name, colourHex: look?.hex ?? "#ffffff", profile: profile.name, spoolColourId: null, tray, extruder: null }],
   };
 
   if (profiles.length === 0) {
@@ -149,6 +181,19 @@ function NewTest({ printer, data, from, onSent, onClose }: { printer: PrinterVie
       }}
     >
       <div className="flex flex-col gap-2.5">
+        {sizes.length > 0 && (
+          <Select
+            label="Nozzle size"
+            value={size ?? printer.nozzle}
+            onChange={(z) => setNozzle(sameNozzleSize(z, printer.nozzle) ? null : z)}
+            options={sizes.map((z) => ({
+              value: z,
+              label: mm(z),
+              hint: option?.reportsNozzle ? (heldBy(z) ? `On ${heldBy(z)}` : undefined) : sameNozzleSize(z, printer.nozzle) ? "The printer's usual nozzle" : undefined,
+            }))}
+            hint="Sliced for this size. Only nozzles of this size can print it."
+          />
+        )}
         <Select
           label="Filament"
           value={profileId}
@@ -187,9 +232,27 @@ function NewTest({ printer, data, from, onSent, onClose }: { printer: PrinterVie
         )}
       </div>
 
-      {printer.link === "bambu" && <TrayPick printer={printer} trays={trays} profile={profile} value={tray} onChange={(t) => setPickedTray({ key: trayKey, tray: t })} />}
+      {start.error && !asking && <Problem>{start.error.message}</Problem>}
 
-      {start.error && <Problem>{start.error.message}</Problem>}
+      {sendPlate && (
+        <SendOptionsDialog
+          open={asking}
+          onClose={() => setAsking(false)}
+          title="Slice and send"
+          plate={sendPlate}
+          printer={printer}
+          confirm="Slice and send"
+          busy={start.isPending && "Sending"}
+          error={start.error}
+          problem={null}
+          flowTest={false}
+          footnote="It is sliced for what you pick here, then starts by itself. Check that the bed is empty."
+          onSend={(o) => {
+            const first = o.filaments?.[0];
+            go({ tray: first ? first.tray : o.amsTray, extruder: first ? first.extruder : (o.extruder ?? null), bedLevelling: o.bedLevelling, timelapse: o.timelapse });
+          }}
+        />
+      )}
 
       <div className="-mx-6 -mb-5 flex flex-wrap items-center justify-end gap-2.5 border-t-2 border-dashed border-rule bg-well px-6 py-3.5">
         <Button onClick={onClose} disabled={start.isPending}>
@@ -238,62 +301,6 @@ function ColourPick({ profile, value, onChange }: { profile: ProfileView; value:
           );
         })}
       </div>
-    </div>
-  );
-}
-
-/** The loaded spools, by nozzle on an H2C, as the send box lists them. One of another material is greyed, with the reason. */
-function TrayPick({ printer, trays, profile, value, onChange }: { printer: PrinterView; trays: TrayView[]; profile: ProfileView | null; value: number | null; onChange: (tray: number | null) => void }) {
-  if (trays.length === 0) {
-    return (
-      <div className="flex flex-col gap-1.5">
-        <GroupLabel id="calibrate-tray">Spool</GroupLabel>
-        <p className="m-0 text-[0.86rem] leading-snug text-quiet">The printer isn't saying what's loaded, so it prints from its own pick.</p>
-      </div>
-    );
-  }
-  const two = twoNozzles(trays);
-  const sides = two ? [...new Set(trays.map((t) => t.extruder))] : [null];
-  const none = value == null;
-  return (
-    <div className="flex flex-col gap-1.5">
-      <GroupLabel id="calibrate-tray">Print from</GroupLabel>
-      <div role="radiogroup" aria-labelledby="calibrate-tray" className="flex flex-col gap-2">
-        {sides.map((side) => (
-          <div key={String(side)} className="flex flex-col gap-0.5">
-            {side != null && <span className="px-1 text-[0.72rem] text-faint">{nozzleLabel(printer, side, 2)}</span>}
-            <div className="grid grid-cols-1 gap-0.5 sm:grid-cols-2">
-              {trays
-                .filter((t) => side === null || t.extruder === side)
-                .map((t) => {
-                  const why = trayBlock(t, profile);
-                  const on = value === t.tray;
-                  return (
-                    <button
-                      key={t.tray}
-                      type="button"
-                      role="radio"
-                      aria-checked={on}
-                      disabled={Boolean(why)}
-                      title={why ?? undefined}
-                      onClick={() => onChange(t.tray)}
-                      className={`flex min-w-0 items-center gap-2 px-1.5 py-1 text-left ${pickClass(on, Boolean(why))}`}
-                    >
-                      <Spool3D colour={t.colourHex} colours={t.colourStops} empty={!t.type} size={26} className={why ? "grayscale" : ""} />
-                      <span className="flex min-w-0 flex-1 flex-col leading-tight">
-                        <span className={`truncate text-[0.84rem] font-semibold ${on ? "text-link" : ""}`}>{t.match?.profileName ?? t.type ?? "Empty slot"}</span>
-                        <span className="truncate text-[0.72rem] text-quiet">{t.label}</span>
-                      </span>
-                      {on && <PixelIcon name="check" size={11} className="flex-none text-link" />}
-                      {why && <span className="sr-only">, can't be used: {why}</span>}
-                    </button>
-                  );
-                })}
-            </div>
-          </div>
-        ))}
-      </div>
-      {none && <p className="m-0 text-[0.84rem] leading-snug text-quiet">Nothing loaded matches {profile?.name ?? "this profile"}. Load it, or the printer prints from its own pick.</p>}
     </div>
   );
 }

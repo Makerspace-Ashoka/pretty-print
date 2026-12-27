@@ -19,7 +19,10 @@ const StartInput = z
     colourId: z.string().uuid().nullable(),
     range: z.object({ start: Num, end: Num, step: Num.nullable() }).strict().nullable(),
     tray: z.number().int().min(0).max(255).nullable(),
-    extruder: z.number().int().min(0).max(1).nullable(),
+    extruder: z.number().int().min(0).max(15).nullable(),
+    nozzle: z.string().regex(/^\d{1,2}(\.\d{1,3})?$/).nullable().optional(),
+    bedLevelling: z.boolean().optional(),
+    timelapse: z.boolean().optional(),
   })
   .strict() satisfies z.ZodType<CalibrationInput, unknown>;
 

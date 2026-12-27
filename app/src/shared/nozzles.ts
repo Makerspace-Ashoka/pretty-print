@@ -37,6 +37,8 @@ export type NozzleChoice = {
   diameter: number | null;
   /** The one in use now. */
   active: boolean;
+  /** H2C right nozzle: the sizes of the hotends waiting in the rack, which it can swap onto itself. */
+  swaps?: number[];
   /** What can feed it. */
   sources: FilamentSource[];
 };
@@ -112,11 +114,13 @@ export function nozzleChoices(printer: Look, live: PrinterState | null | undefin
     }
     // One nozzle: every tray feeds it, whatever extruder number it carries.
     const mine = count >= 2 ? trays.filter((t) => t.extruder === index) : trays;
+    const swaps = count >= 2 && index === RACK_SIDE ? rackSizes(live) : [];
     out.push({
       index,
       label,
       diameter: live?.nozzles?.find((n) => n.id === index)?.diameter ?? null,
       active: count >= 2 && live?.activeNozzle === index,
+      ...(swaps.length ? { swaps } : {}),
       sources: mine.map((t) => ({
         key: `tray-${t.index}`,
         tray: t.index,
@@ -132,6 +136,14 @@ export function nozzleChoices(printer: Look, live: PrinterState | null | undefin
   return out;
 }
 
+/** The H2C's rack swaps hotends onto the right nozzle (0); the left one is fixed. */
+export const RACK_SIDE = 0;
+
+/** The sizes of the hotends waiting in an H2C's rack (not on a carriage), as it reports them. */
+export function rackSizes(live: PrinterState | null | undefined): number[] {
+  return (live?.hotends ?? []).filter((h) => h.mounted == null && h.diameter != null && h.diameter > 0).map((h) => h.diameter!);
+}
+
 /** True when the size the printer reports is not the size the printer is set up (and plates are sliced) for. */
 export function sizeDiffers(diameter: number | null | undefined, configured: string | number): boolean {
   const want = Number(configured);
@@ -144,9 +156,12 @@ export const sameNozzleSize = (a: number | string, b: number | string) => Math.a
 /** "0.4" → "0.4 mm". */
 export const mm = (n: number | string) => `${Number(n)} mm`;
 
+/** The nozzle has that size on, or can swap a hotend of that size onto itself from the rack (an H2C's right one). */
+export const fitsSize = (choice: Pick<NozzleChoice, "diameter" | "swaps">, size: string) => !sizeDiffers(choice.diameter, size) || Boolean(choice.swaps?.some((d) => !sizeDiffers(d, size)));
+
 /** Why a nozzle cannot be used for a plate for `size` mm, or null when it can. */
-export function sizeProblem(choice: Pick<NozzleChoice, "diameter">, size: string): string | null {
-  if (!sizeDiffers(choice.diameter, size)) return null;
+export function sizeProblem(choice: Pick<NozzleChoice, "diameter" | "swaps">, size: string): string | null {
+  if (fitsSize(choice, size)) return null;
   return `${mm(choice.diameter!)} nozzle; this plate is for ${mm(size)}.`;
 }
 
@@ -158,9 +173,9 @@ export const plateSize = (printer: Pick<PrinterView, "nozzle">, plate: { nozzle?
  * smallest first ("0.4", "0.6"): what a plate can be made for. Empty when it
  * reports none.
  */
-export function loadedSizes(choices: readonly Pick<NozzleChoice, "diameter">[]): string[] {
+export function loadedSizes(choices: readonly Pick<NozzleChoice, "diameter" | "swaps">[]): string[] {
   const sizes = new Set<number>();
-  for (const c of choices) if (c.diameter != null && c.diameter > 0) sizes.add(Math.round(c.diameter * 100) / 100);
+  for (const c of choices) for (const d of [c.diameter, ...(c.swaps ?? [])]) if (d != null && d > 0) sizes.add(Math.round(d * 100) / 100);
   return [...sizes].sort((a, b) => a - b).map(String);
 }
 
@@ -183,7 +198,7 @@ export function reachProblem(choice: Pick<NozzleChoice, "index">, choices: reado
  * can: another size than the plate is for, or a part where it cannot reach.
  * A size the printer has not reported never blocks.
  */
-export function nozzleBlock(choice: Pick<NozzleChoice, "index" | "diameter">, choices: readonly Pick<NozzleChoice, "index" | "label">[], needs: PlateNeeds): string | null {
+export function nozzleBlock(choice: Pick<NozzleChoice, "index" | "diameter" | "swaps">, choices: readonly Pick<NozzleChoice, "index" | "label">[], needs: PlateNeeds): string | null {
   return sizeProblem(choice, needs.size) ?? reachProblem(choice, choices, needs.reach);
 }
 
@@ -195,7 +210,7 @@ export function nozzleBlock(choice: Pick<NozzleChoice, "index" | "diameter">, ch
  */
 export function bestNozzle(choices: NozzleChoice[], material: string, colourHex: string, configured: string, reach: readonly number[] | null = null): number {
   const want = family(material);
-  const usable = choices.filter((c) => !sizeDiffers(c.diameter, configured) && (reach == null || reach.includes(c.index)));
+  const usable = choices.filter((c) => fitsSize(c, configured) && (reach == null || reach.includes(c.index)));
   const pool = usable.length ? usable : choices;
   let best: { index: number; d: number } | null = null;
   for (const c of pool) {
@@ -254,7 +269,7 @@ export function sendProblem(
     if (held && !sameFamily(held, plate.material)) return `That spool holds ${held}. This plate is ${plate.material}.`;
   }
   const size = plateSize(printer, plate);
-  if (sliced && sizeDiffers(sliced.diameter, size)) {
+  if (sliced && !fitsSize(sliced, size)) {
     if (!many) return `${name} has a ${mm(sliced.diameter!)} nozzle on; this plate was sliced for ${mm(size)}.`;
     const which = /^T\d+$/.test(sliced.label) ? `${sliced.label}'s nozzle` : `The ${sliced.label.toLowerCase()}`;
     return `${which} is ${mm(sliced.diameter!)}; this plate was sliced for ${mm(size)}.`;

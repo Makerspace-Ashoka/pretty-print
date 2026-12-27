@@ -42,15 +42,6 @@ export function defaultTray(trays: readonly TrayView[], profile: (Pick<ProfileVi
   return nearest(usable);
 }
 
-/** More than one nozzle among the trays (an H2C): the nozzle then follows the tray, as the send box does. */
-export const twoNozzles = (trays: readonly Pick<TrayView, "extruder">[]) => new Set(trays.map((t) => t.extruder).filter((e) => e != null)).size >= 2;
-
-/** The nozzle to print with: the tray's own on a two-nozzle printer, else the default. */
-export function extruderFor(trays: readonly TrayView[], tray: number | null): number | null {
-  if (tray == null || !twoNozzles(trays)) return null;
-  return trays.find((t) => t.tray === tray)?.extruder ?? null;
-}
-
 /** The range boxes as typed. */
 export type RangeText = { start: string; end: string; step: string };
 
@@ -80,8 +71,28 @@ export function stepWords(test: CalibrationTest, range: Range | null): string | 
 }
 
 /** Exactly what the server takes, and nothing more. */
-export function calibrationInput(c: { test: CalibrationTest; profileId: string; colourId: string | null; range: Range | null; tray: number | null; extruder: number | null }): CalibrationInput {
-  return { test: c.test, profileId: c.profileId, colourId: c.colourId, range: c.range, tray: c.tray, extruder: c.extruder };
+export function calibrationInput(c: {
+  test: CalibrationTest;
+  profileId: string;
+  colourId: string | null;
+  range: Range | null;
+  tray: number | null;
+  extruder: number | null;
+  nozzle?: string | null;
+  bedLevelling?: boolean;
+  timelapse?: boolean;
+}): CalibrationInput {
+  return {
+    test: c.test,
+    profileId: c.profileId,
+    colourId: c.colourId,
+    range: c.range,
+    tray: c.tray,
+    extruder: c.extruder,
+    nozzle: c.nozzle ?? null,
+    ...(c.bedLevelling === undefined ? {} : { bedLevelling: c.bedLevelling }),
+    ...(c.timelapse === undefined ? {} : { timelapse: c.timelapse }),
+  };
 }
 
 /** Still on its way: the list looks again every few seconds while one is. */

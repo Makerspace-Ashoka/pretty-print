@@ -251,11 +251,9 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
   const s = choices.settings;
   const sizes = nozzleSizesOf(printer, view);
   const size = choices.nozzle ?? printer.nozzle;
+  // Where that size is: on a nozzle, or waiting in an H2C's rack.
   const heldBy = (z: string) =>
-    heads
-      .filter((h) => h.diameter != null && sameNozzleSize(h.diameter, z))
-      .map((h) => h.label.replace(/ nozzle$/, ""))
-      .join(", ");
+    [...heads.filter((h) => h.diameter != null && sameNozzleSize(h.diameter, z)).map((h) => h.label.replace(/ nozzle$/, "")), ...(heads.some((h) => h.swaps?.some((d) => sameNozzleSize(d, z))) ? ["Rack"] : [])].join(", ");
   const nozzleProblem = nozzleWarning(printer, choices);
   const custom = isCustom(choices, printer);
   const base = qualityOf(choices.processPreset);

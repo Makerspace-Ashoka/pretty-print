@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { anyLive, calibrationInput, chosenWords, defaultTray, extruderFor, parseRange, rangeText, runAction, stepWords, trayBlock } from "../src/client/pages/printer/calibrate-logic";
+import { anyLive, calibrationInput, chosenWords, defaultTray, parseRange, rangeText, runAction, stepWords, trayBlock } from "../src/client/pages/printer/calibrate-logic";
 import type { TrayView } from "../src/shared/profiles";
 
 const tray = (n: number, type: string | null, colourHex: string | null, match: TrayView["match"] = null, extruder: number | null = null): TrayView => ({
@@ -39,13 +39,6 @@ describe("trays and nozzles", () => {
     expect(trayBlock({ type: "PETG" }, pla)).toBe("Holds PETG. This profile is PLA.");
     expect(trayBlock({ type: "PLA" }, pla)).toBeNull();
   });
-  it("follows the tray's nozzle only on a two-nozzle printer", () => {
-    const h2c = [tray(0, "PLA", null, null, 1), tray(4, "PLA", null, null, 0)];
-    expect(extruderFor(h2c, 4)).toBe(0);
-    expect(extruderFor(h2c, 0)).toBe(1);
-    expect(extruderFor(h2c, null)).toBeNull();
-    expect(extruderFor([tray(0, "PLA", null, null, 0), tray(1, "PLA", null, null, 0)], 1)).toBeNull();
-  });
 });
 
 describe("range", () => {
@@ -65,7 +58,7 @@ describe("range", () => {
   });
   it("sends only the input's own fields", () => {
     const extra = { test: "vfa" as const, profileId: "p", colourId: null, range: null, tray: 2, extruder: null, secret: "x" };
-    expect(Object.keys(calibrationInput(extra)).sort()).toEqual(["colourId", "extruder", "profileId", "range", "test", "tray"]);
+    expect(Object.keys(calibrationInput(extra)).sort()).toEqual(["colourId", "extruder", "nozzle", "profileId", "range", "test", "tray"]);
   });
 });
 

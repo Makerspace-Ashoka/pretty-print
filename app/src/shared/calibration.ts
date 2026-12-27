@@ -390,8 +390,14 @@ export type CalibrationInput = {
   range: Range | null;
   /** Bambu: the AMS tray to print from (as SendInput.amsTray: ams*4+slot, 254 the external spool); null for the printer's default. */
   tray: number | null;
-  /** Bambu with two nozzles: which one (0 right, 1 left); null for the default. */
+  /** Two nozzles or toolheads: which one (H2: 0 right, 1 left; a toolchanger's 0 is T1); null for the default. */
   extruder: number | null;
+  /** The nozzle size to slice for ("0.6"), when not the printer's own; null or missing: the printer's. */
+  nozzle?: string | null;
+  /** Bambu: level the bed before it prints (on when missing). Its own flow test is never run: it would change what is measured. */
+  bedLevelling?: boolean;
+  /** Bambu: record a timelapse (off when missing). */
+  timelapse?: boolean;
 };
 
 /** One value the print holds, bottom to top (or block by block), as the result picker lists it. */

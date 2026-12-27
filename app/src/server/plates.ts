@@ -15,7 +15,7 @@ import { SlicerError, catalogue, slicePlate, type SliceRequest, sliceProgress, s
 import type { NewPlateInput, Person, PlateDetail, PlateFilament, PlateView, SendInput, SlicingView } from "@shared/api";
 import { colourOf } from "@shared/filaments";
 import { MAX_SLOTS, isToolchanger, multiFilament, nozzleCount, nozzleWhere } from "@shared/nozzles";
-import { machineFor, reportedSizes, reportsNozzleOf, sameSize, sizesOf } from "@shared/nozzle-sizes";
+import { machineFor, reportsNozzleOf, sameSize, sizesOf, slicedSizes } from "@shared/nozzle-sizes";
 import { stemOf, tidyPlateName, uniqueNames } from "@shared/plate-name";
 import type { PrinterBed } from "@shared/geometry/printers";
 import { lookOf, isAccent } from "@shared/printer-look";
@@ -543,7 +543,8 @@ export async function runSlice(plateId: string, { keepStatus = false }: { keepSt
       machine = other.machine;
     }
     // Mixed sizes on the printer (an H2C with 0.4 mm right and 0.6 mm left): the slicer is told each one.
-    const nozzles = reportedSizes(plate.printer.link === "bambu" ? getLink(plate.printer.id)?.state.nozzles : undefined);
+    // A size only in an H2C's rack counts as on the right nozzle: the printer swaps it on.
+    const nozzles = slicedSizes(plate.printer.link === "bambu" ? getLink(plate.printer.id)?.state : undefined, plate.nozzle, plate.extruder);
     const list = filamentsOf(plate);
     const request: SliceRequest = {
       objects: plate.items.map(({ part, job, paint }) => ({

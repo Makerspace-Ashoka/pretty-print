@@ -1,5 +1,5 @@
 import type { PlateFilament, PrinterView, SendInput } from "@shared/api";
-import { mm, nozzleBlock, nozzleChoices, nozzleLabel, placeOf, plateSize, reachProblem, sizeProblem, type FilamentSource, type NozzleChoice, type PlateNeeds } from "@shared/nozzles";
+import { mm, nozzleBlock, nozzleChoices, nozzleLabel, placeOf, plateSize, RACK_SIDE, reachProblem, sizeProblem, type FilamentSource, type NozzleChoice, type PlateNeeds } from "@shared/nozzles";
 import type { AmsTray, HotendReading, PrinterState } from "@shared/printer-state";
 import { clashWords, kindClash } from "@shared/plate-filaments";
 import { bestTray, colourDistance, family, sameFamily, trayWarning } from "@shared/tray-match";
@@ -253,8 +253,6 @@ export type HotendOption = {
 
 const SIDE = ["Right", "Left"] as const;
 
-/** The H2C's rack swaps hotends onto the right nozzle (id 0); the left one is fixed. */
-const RACK_SIDE = 0;
 
 /** Every hotend an H2C reports, right and left first, then the rack's. Without a report of them, its two nozzles. */
 export function hotendsOf(live: PrinterState | null | undefined): HotendReading[] {

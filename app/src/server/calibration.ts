@@ -22,7 +22,7 @@ import { linkKindOf } from "@server/links/config";
 import { profilesOf, type ColourRow, type ProfileRow } from "@server/profiles";
 import { done as profilesChanged } from "@server/routes/profiles";
 import { printerCanTake, sendGcode } from "@server/send-plate";
-import { SlicerError, calibrateSlice, resolveStock, sliceProgress, type SliceProgress } from "@server/slicer";
+import { SlicerError, calibrateSlice, catalogue, resolveStock, sliceProgress, type SliceProgress } from "@server/slicer";
 import { dataPath, removeStored } from "@server/storage";
 import type { PrinterEngine } from "@shared/api";
 import {
@@ -39,7 +39,7 @@ import {
   type SlicerCalibrateRequest,
   type TestSpec,
 } from "@shared/calibration";
-import { reportedSizes } from "@shared/nozzle-sizes";
+import { machineFor, reportsNozzleOf, sameSize, sizesOf, slicedSizes } from "@shared/nozzle-sizes";
 import { isToolchanger, nozzleCount, sendProblem } from "@shared/nozzles";
 import { bedTypeOf } from "@shared/print-settings";
 import { lookOf } from "@shared/printer-look";
@@ -137,6 +137,10 @@ type Context = {
   colour: ColourRow | null;
   tray: number | null;
   extruder: number | null;
+  /** The size it is sliced for, when not the printer's own; null for the printer's. */
+  nozzle: string | null;
+  bedLevelling: boolean;
+  timelapse: boolean;
 };
 
 /**
@@ -160,6 +164,7 @@ export async function startCalibration(printer: Printer, user: User, input: Cali
     throw new HttpError(501, `The ${printer.name} runs this test from a file Pretty Print can't build yet. Use the pressure advance pattern instead.`);
   }
   const link = printerCanTake(printer, { calibration: true });
+  const nozzle = await nozzleSizeFor(printer, input.nozzle);
 
   // Where it prints: a Bambu's tray and nozzle, checked as a send is; a toolchanger's toolhead; nothing for the rest.
   const view = { ...printer, look: printer.look ?? lookOf(printer.brand, printer.model), link: linkKindOf(printer) };
@@ -173,7 +178,7 @@ export async function startCalibration(printer: Printer, user: User, input: Cali
     if (spool) extruder = spool.extruder;
   }
   if (printer.link === "bambu" || isToolchanger(view, link.state)) {
-    const trouble = sendProblem(view, { extruder, material: profile.filamentType }, printer.link === "bambu" ? tray : null, link.state);
+    const trouble = sendProblem(view, { extruder, material: profile.filamentType, nozzle }, printer.link === "bambu" ? tray : null, link.state);
     if (trouble) throw new HttpError(409, trouble);
   }
 
@@ -195,8 +200,21 @@ export async function startCalibration(printer: Printer, user: User, input: Cali
     throw error;
   }
   changed();
-  void makeAndSend({ run, printer, spec, profile, colour, tray, extruder });
+  void makeAndSend({ run, printer, spec, profile, colour, tray, extruder, nozzle, bedLevelling: input.bedLevelling ?? true, timelapse: input.timelapse ?? false });
   return getCalibration(printer, run.id);
+}
+
+/**
+ * The nozzle size asked for, checked: null for the printer's own. Another must be one the printer is set up for;
+ * one that reports its nozzles (an H2C, with sizes in its rack) may take any the slicer has a preset for, and the
+ * send then checks what is on.
+ */
+async function nozzleSizeFor(printer: Printer, wanted: string | null | undefined): Promise<string | null> {
+  if (wanted == null || sameSize(wanted, printer.nozzle)) return null;
+  if (sizesOf(printer).some((s) => sameSize(s, wanted))) return String(Number(wanted));
+  const offered = reportsNozzleOf(printer) ? ((await catalogue().catch(() => [])).find((e) => e.engine === printer.engine && e.model === printer.model)?.nozzles ?? []) : [];
+  if (!offered.some((n) => sameSize(n.nozzle, wanted))) throw new HttpError(400, `The ${printer.name} has no ${Number(wanted)} mm nozzle set up.`);
+  return String(Number(wanted));
 }
 
 /** Mark a run failed with words for people. Only a run still under way is touched. */
@@ -235,19 +253,29 @@ const first = (v: unknown) => (Array.isArray(v) ? v[0] : v);
 
 /** Slice (or start the printer's own test), send, then hand over to the tracker. Never throws. */
 async function makeAndSend(ctx: Context) {
-  const { run, printer, spec, profile, colour, tray, extruder } = ctx;
+  const { run, printer, spec, profile, colour, tray, extruder, nozzle } = ctx;
   let output: string | null = null;
   try {
     if (!spec.sliced) return await startOwnTest(ctx);
 
     // The process: the printer's default one; the slicer needs just the preset's name.
     const processes = await profilesOf(printer.processGroup, "process");
-    const process = (processes.find((p) => p.isDefault) ?? processes[0])?.base ?? printer.defaultProcess;
-    const nozzles = reportedSizes(printer.link === "bambu" ? getLink(printer.id)?.state.nozzles : undefined);
+    let process = (processes.find((p) => p.isDefault) ?? processes[0])?.base ?? printer.defaultProcess;
+    // Another nozzle size: that size's machine preset and its default process, from the slicer's catalogue.
+    let machine = printer.machinePreset;
+    if (nozzle) {
+      const entry = (await catalogue()).find((e) => e.engine === engineOf(printer) && e.model === printer.model);
+      const other = machineFor(printer, nozzle, entry?.nozzles ?? []);
+      if (!other) throw new SlicerError(`There is no profile for a ${Number(nozzle)} mm nozzle on the ${printer.name}.`);
+      machine = other.machine;
+      if (other.other) process = other.defaultProcess;
+    }
+    // Mixed sizes on the printer (and a size from an H2C's rack on its right nozzle): the slicer is told each one.
+    const nozzles = slicedSizes(printer.link === "bambu" ? getLink(printer.id)?.state : undefined, nozzle, extruder);
     const request: SlicerCalibrateRequest = {
       test: spec.id as SlicerCalibrateRequest["test"],
       range: run.range,
-      machine: printer.machinePreset,
+      machine,
       engine: engineOf(printer),
       process,
       filament: profile.base,
@@ -285,9 +313,9 @@ async function makeAndSend(ctx: Context) {
         taskName,
         bedType: bedTypeOf(printer.bedType),
         // Its own levelling is welcome; its own flow calibration would change what the test measures.
-        bedLevelling: true,
+        bedLevelling: ctx.bedLevelling,
         flowCali: false,
-        timelapse: false,
+        timelapse: ctx.timelapse,
         amsTray: tray,
         trays: [tray],
       });
@@ -307,7 +335,7 @@ async function startOwnTest(ctx: Context) {
   const { run, printer, profile, colour, tray, extruder } = ctx;
   const link = printerCanTake(printer, { calibration: true });
   if (link.kind !== "bambu") throw new HttpError(409, "Only a Bambu printer runs this test.");
-  const nozzle = nozzleSizeOf(printer.nozzle);
+  const nozzle = nozzleSizeOf(ctx.nozzle ?? printer.nozzle);
   if (!nozzle) throw new HttpError(409, "The printer's own test does not take that nozzle size.");
   const stock = await resolveStock(profile.base, engineOf(printer), printer.vendor)
     .then((r) => r.values)

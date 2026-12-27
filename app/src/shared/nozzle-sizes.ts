@@ -78,3 +78,17 @@ export function reportedSizes(readings: ReadonlyArray<{ id: number; diameter?: n
   const sizes = sorted.map((r) => String(r.diameter));
   return new Set(sizes).size > 1 ? sizes : undefined;
 }
+
+/**
+ * The size of each nozzle to tell the slicer, by index, or undefined when they are all one size. As reportedSizes,
+ * except that a plate for a size only in an H2C's rack (`size`, printing on the right nozzle or the slicer's pick)
+ * counts the right nozzle as that size: the printer swaps that hotend on.
+ */
+export function slicedSizes(state: Pick<PrinterState, "nozzles" | "hotends"> | undefined, size: string | null | undefined, extruder: number | null | undefined): string[] | undefined {
+  const readings = state?.nozzles;
+  if (!readings || size == null || (extruder != null && extruder !== 0)) return reportedSizes(readings);
+  const right = readings.find((r) => r.id === 0);
+  const inRack = (state?.hotends ?? []).some((h) => h.mounted == null && h.diameter != null && sameSize(h.diameter, size));
+  if (!right || right.diameter == null || sameSize(right.diameter, size) || !inRack) return reportedSizes(readings);
+  return reportedSizes(readings.map((r) => (r.id === 0 ? { ...r, diameter: Number(size) } : r)));
+}

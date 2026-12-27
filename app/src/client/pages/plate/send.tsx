@@ -93,6 +93,7 @@ export function SendOptionsDialog({
   error,
   problem,
   footnote = "Check that the bed is empty before you start.",
+  flowTest = true,
   onSend,
 }: {
   open: boolean;
@@ -107,6 +108,8 @@ export function SendOptionsDialog({
   /** A heads-up about the printer (busy, still connecting). */
   problem: string | null;
   footnote?: ReactNode;
+  /** False: no "test the filament flow first" (a calibration print, whose test it would change); flowCali goes off. */
+  flowTest?: boolean;
   onSend: (options: SendInput) => void;
 }) {
   // The spool picked for each box (by slot, a source key), until someone picks: then its own.
@@ -173,7 +176,7 @@ export function SendOptionsDialog({
   });
   const reslice = rows.some((r) => r.moves);
   const hotends = h2c ? rows.map((r) => (r.hotend ? { side: r.hotend.side, hotend: r.hotend.id } : null)) : undefined;
-  const options = sendInputFor(lines, { bedLevelling, flowCali, timelapse }, plate.extruder, hotends, chosen);
+  const options = sendInputFor(lines, { bedLevelling, flowCali: flowTest && flowCali, timelapse }, plate.extruder, hotends, chosen);
   const noHotend = h2c && rows.some((r) => r.options.length > 0 && !r.hotend);
   // The plate as a whole (its nozzle size, its reach): on a toolchanger, held to the toolhead its first box prints with.
   const sliced = toolchanger ? (rows[0]?.source?.toolhead ?? plate.extruder) : (options.extruder ?? plate.extruder);
@@ -225,7 +228,7 @@ export function SendOptionsDialog({
           onHotend={(slot, id) => setPicked((all) => ({ ...all, ...Object.fromEntries((groupOf(slot) ?? [slot]).map((s) => [s, id])) }))}
         />
 
-        <MoreOptions checks={checks} onChange={check} bambu={printer ? bambu : true} />
+        <MoreOptions checks={checks} onChange={check} bambu={printer ? bambu : true} flowTest={flowTest} />
 
         {error ? (
           <Notice tone="back" title="It was not sent">
@@ -516,8 +519,8 @@ function ZoneNote({ children }: { children: ReactNode }) {
 }
 
 /** The start-up checks, folded into one row that says what is on. */
-function MoreOptions({ checks, onChange, bambu }: { checks: StartChecks; onChange: (patch: Partial<StartChecks>) => void; bambu: boolean }) {
-  const on = [checks.bedLevelling && "Bed levelling", checks.flowCali && "flow test", checks.timelapse && "timelapse"].filter((x): x is string => Boolean(x));
+function MoreOptions({ checks, onChange, bambu, flowTest }: { checks: StartChecks; onChange: (patch: Partial<StartChecks>) => void; bambu: boolean; flowTest: boolean }) {
+  const on = [checks.bedLevelling && "Bed levelling", flowTest && checks.flowCali && "flow test", checks.timelapse && "timelapse"].filter((x): x is string => Boolean(x));
   const said = on.length > 1 ? `${on.slice(0, -1).join(", ")} and ${on.at(-1)}` : (on[0] ?? "");
   const summary = said ? `${said[0]!.toUpperCase()}${said.slice(1)} on` : "Everything off";
   if (!bambu) return null;
@@ -531,7 +534,7 @@ function MoreOptions({ checks, onChange, bambu }: { checks: StartChecks; onChang
       </summary>
       <div className="flex flex-col gap-2.5 border-t border-dashed border-rule px-3 pb-3 pt-3">
         <Checkbox checked={checks.bedLevelling} onChange={(v) => onChange({ bedLevelling: v })} label="Level the bed first" showLabel />
-        <Checkbox checked={checks.flowCali} onChange={(v) => onChange({ flowCali: v })} label="Test the filament flow first" showLabel />
+        {flowTest && <Checkbox checked={checks.flowCali} onChange={(v) => onChange({ flowCali: v })} label="Test the filament flow first" showLabel />}
         <Checkbox checked={checks.timelapse} onChange={(v) => onChange({ timelapse: v })} label="Record a timelapse" showLabel />
       </div>
     </details>
