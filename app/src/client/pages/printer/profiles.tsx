@@ -274,7 +274,6 @@ function ProfileRow({
               {profile.name}
             </button>
             {profile.isDefault && <Tag tone="flame">Default</Tag>}
-            {filament && hasChanges(profile.overrides) && <Tag>Edited</Tag>}
             {profile.hidden && <Tag>Hidden</Tag>}
           </div>
           {stripPrinter(profile.base) !== stripPrinter(profile.name) && <p className="m-0 mt-0.5 truncate text-[0.82rem] text-quiet">Based on {profile.base}</p>}
