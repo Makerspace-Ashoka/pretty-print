@@ -11,7 +11,7 @@ import { EmptyState } from "@client/ui/scene";
 import { Select } from "@client/ui/select";
 import { useToast } from "@client/ui/toast";
 import type { PrinterView } from "@shared/api";
-import type { CloudAccount, ImportResult, RunView } from "@shared/history";
+import { pageCount, type CloudAccount, type ImportResult, type RunView } from "@shared/history";
 
 import { RunDrawer } from "../history/run-drawer";
 import { historyColumns } from "../history/table";
@@ -42,8 +42,7 @@ function History({ printer }: { printer: PrinterView }) {
   const [open, setOpen] = useState<string | null>(null);
   const history = useHistory({ printer: printer.code, page });
   const rows = history.data?.runs ?? NO_ROWS;
-  const pageSize = history.data?.pageSize ?? 50;
-  const pages = history.data ? Math.max(1, Math.ceil(history.data.total / pageSize)) : 1;
+  const pages = history.data ? pageCount(history.data.total) : 1;
   // The printer column says the same thing on every row here.
   const columns = useMemo(() => historyColumns(Date.now()).filter((c) => c.key !== "printer"), [history.dataUpdatedAt]);
 
@@ -83,7 +82,7 @@ function History({ printer }: { printer: PrinterView }) {
         />
         {history.data && rows.length > 0 && (
           <div className="mt-3 flex items-center justify-between gap-3">
-            <p className="tnum text-[0.86rem] text-quiet">{rangeLine(history.data.page, pageSize, history.data.total)}</p>
+            <p className="tnum text-[0.86rem] text-quiet">{rangeLine(history.data.page, history.data.total)}</p>
             {pages > 1 && (
               <div className="flex gap-2">
                 <Button size="s" icon="left" onClick={() => setPage((p) => p - 1)} disabled={page <= 1}>

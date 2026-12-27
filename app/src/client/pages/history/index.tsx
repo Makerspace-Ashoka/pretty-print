@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
-import type { RunView } from "@shared/history";
+import { pageCount, type RunView } from "@shared/history";
 import { dayIn } from "@shared/history-stats";
 import { useHistory } from "@client/lib/history";
 import { Button } from "@client/ui/button";
@@ -50,8 +50,7 @@ export default function History() {
   }, [query]);
   const history = useHistory(query);
   const rows = history.data?.runs ?? NO_ROWS;
-  const pageSize = history.data?.pageSize ?? 50;
-  const pages = history.data ? Math.max(1, Math.ceil(history.data.total / pageSize)) : 1;
+  const pages = history.data ? pageCount(history.data.total) : 1;
   const now = useNow();
   const columns = useMemo(() => historyColumns(now), [now]);
   const top = useRef<HTMLDivElement>(null);
@@ -162,7 +161,7 @@ export default function History() {
             active={params.run}
             onRowClick={openRun}
           />
-          {history.data && rows.length > 0 && <Pager page={params.page} pages={pages} total={history.data.total} summary={rangeLine(history.data.page, pageSize, history.data.total)} onPage={goPage} />}
+          {history.data && rows.length > 0 && <Pager page={params.page} pages={pages} total={history.data.total} summary={rangeLine(history.data.page, history.data.total)} onPage={goPage} />}
         </div>
       )}
 

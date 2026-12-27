@@ -9,12 +9,11 @@ import { cloudAccounts, cloudSignIn, cloudSignInWithCode, cloudSignOut, importBa
 import { HttpError, adminOnly, body, notFound, sendFile, uuidParam, viewer } from "@server/http";
 import { personOf } from "@server/jobs";
 import { pictureFile, pictureOf } from "@server/history/pictures";
-import { RUN_STATUSES, type HistoryPage, type HistoryStats, type CloudSignInState, type ImportInfo, type RunAlert, type RunDetail, type RunStatus, type RunView } from "@shared/history";
+import { RUN_STATUSES, pageSizeOf, pageStart, type HistoryPage, type HistoryStats, type CloudSignInState, type ImportInfo, type RunAlert, type RunDetail, type RunStatus, type RunView } from "@shared/history";
 import type { Person } from "@shared/api";
 import { COLOUR_FAMILY_IDS, familyOf } from "@shared/colour-family";
 import { MAKERSPACE_ZONE, addDays, bucketSizeFor, dayIn, fillBuckets, gramsByType, noCounts, successRate } from "@shared/history-stats";
 
-const PAGE_SIZE = 50;
 const Region = z.enum(["global", "china"]).default("global");
 const CloudSignInBody = z.object({ email: z.string().trim().email("Type the Bambu account's email."), password: z.string().min(1, "Type the password.").max(200), region: Region });
 const CloudCodeBody = z.object({ email: z.string().trim().email(), code: z.string().trim().regex(/^\d{4,8}$/, "Type the code from Bambu's email."), region: Region });
@@ -147,15 +146,14 @@ export const historyRoutes = new Hono()
     const rows = await select()
       .where(condition)
       .orderBy(desc(printRuns.startedAt))
-      .limit(PAGE_SIZE)
-      .offset((f.page - 1) * PAGE_SIZE);
+      .limit(pageSizeOf(f.page))
+      .offset(pageStart(f.page));
     const [first] = await db.select({ at: sql<Date | null>`min(${printRuns.startedAt})` }).from(printRuns);
     const people = await peopleOf(rows.flatMap((r) => (r.run.plateId ? [r.run.plateId] : [])));
     return c.json({
       runs: rows.map((r) => toRunView(r, (r.run.plateId && people.get(r.run.plateId)) || [])),
       total: totalRow?.n ?? 0,
       page: f.page,
-      pageSize: PAGE_SIZE,
       firstStartedAt: first?.at ? new Date(first.at).toISOString() : null,
     } satisfies HistoryPage);
   })

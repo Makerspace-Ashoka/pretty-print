@@ -1,5 +1,5 @@
 import { formatDuration } from "@shared/format";
-import type { RunStatus, RunView } from "@shared/history";
+import { pageSizeOf, pageStart, type RunStatus, type RunView } from "@shared/history";
 
 /* Plain words for a run, kept apart from the table so they can be tested. */
 
@@ -29,11 +29,11 @@ export function runLength(run: Pick<RunView, "startedAt" | "endedAt" | "status">
   return seconds >= 0 ? formatDuration(seconds) : null;
 }
 
-/** "1–50 of 312". */
-export function rangeLine(page: number, pageSize: number, total: number) {
+/** "1–15 of 312", then "16–65 of 312". */
+export function rangeLine(page: number, total: number) {
   if (total === 0) return "0 prints";
-  const first = (page - 1) * pageSize + 1;
-  const last = Math.min(total, page * pageSize);
+  const first = pageStart(page) + 1;
+  const last = Math.min(total, pageStart(page) + pageSizeOf(page));
   return `${first}–${last} of ${total}`;
 }
 

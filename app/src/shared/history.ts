@@ -80,15 +80,27 @@ export type HistoryQuery = {
   /** ISO dates, inclusive by day. */
   from?: string;
   to?: string;
-  /** 1-based; 50 per page, newest first. */
+  /** 1-based, newest first: the first page holds the last 15, each one after it 50 more. */
   page?: number;
 };
+
+/** The first page is short (the last few prints at a glance); the pages after it hold more. */
+export const FIRST_PAGE_SIZE = 15;
+export const PAGE_SIZE = 50;
+
+/** How many runs come before `page`. */
+export const pageStart = (page: number) => (page <= 1 ? 0 : FIRST_PAGE_SIZE + (page - 2) * PAGE_SIZE);
+
+/** How many runs `page` holds at most. */
+export const pageSizeOf = (page: number) => (page <= 1 ? FIRST_PAGE_SIZE : PAGE_SIZE);
+
+/** How many pages `total` runs fill (at least one). */
+export const pageCount = (total: number) => (total <= FIRST_PAGE_SIZE ? 1 : 1 + Math.ceil((total - FIRST_PAGE_SIZE) / PAGE_SIZE));
 
 export type HistoryPage = {
   runs: RunView[];
   total: number;
   page: number;
-  pageSize: number;
   /** When the very first run started, whatever the filters: the From date shows it until one is picked. */
   firstStartedAt: string | null;
 };
