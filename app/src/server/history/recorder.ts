@@ -1,8 +1,11 @@
 import { and, desc, eq, inArray, isNotNull, isNull, lte, sql, type SQL } from "drizzle-orm";
 
+import fs from "node:fs";
+
 import { db } from "@server/db";
 import { calibrations, plates, printRuns, printerProfiles, printers, profileColours, type PrintRun } from "@server/db/schema";
 import { announce } from "@server/events";
+import { dataPath } from "@server/storage";
 import { getLink, onPrinterState } from "@server/links/monitor";
 import { endedOf } from "@server/printer-jobs";
 import { CALIBRATION_TESTS, taskNameOf, type CalibrationTest } from "@shared/calibration";
@@ -11,7 +14,7 @@ import { hexOfColourId } from "@shared/profile-colours";
 import { alertsOf, type PrinterState } from "@shared/printer-state";
 
 import { keepPicture, snapBed, withoutPlate } from "./pictures";
-import { bambuSliceInfo, withLoadedFilament, gramsFromHistory, parseBgcodeHead, parseGcodeTail, parseMoonrakerMetadata, parsePrusaJob, prusaDownloadPath, type RunDetails } from "./details";
+import { bambuSliceInfo, slicedGrams, withLoadedFilament, gramsFromHistory, parseBgcodeHead, parseGcodeTail, parseMoonrakerMetadata, parsePrusaJob, prusaDownloadPath, type RunDetails } from "./details";
 import { RUNNING_STATES, decide, filamentsFromState, pickPlate, type OpenRun, type RunAction, type RunProgress } from "./runs";
 
 /**
@@ -245,7 +248,7 @@ async function calibrationFor(printerId: string, subtask: string) {
 /** Calibrations with what their filament is: the profile's material, the colour picked, the slicer's weight. Newest first. */
 const calibrationRows = (where: SQL) =>
   db
-    .select({ id: calibrations.id, createdBy: calibrations.createdBy, grams: calibrations.grams, type: printerProfiles.filamentType, colourId: profileColours.colourId })
+    .select({ id: calibrations.id, createdBy: calibrations.createdBy, grams: calibrations.grams, outputPath: calibrations.outputPath, type: printerProfiles.filamentType, colourId: profileColours.colourId })
     .from(calibrations)
     .innerJoin(printerProfiles, eq(printerProfiles.id, calibrations.profileId))
     .leftJoin(profileColours, eq(profileColours.id, calibrations.colourId))
@@ -259,19 +262,37 @@ const withFilament = (row: { id: string; createdBy: string; grams: number | null
   filament: { type: row.type, colourHex: row.colourId ? (hexOfColourId(row.colourId)?.toLowerCase() ?? null) : null, grams: row.grams } satisfies RunFilament,
 });
 
-/** Calibration runs recorded with no filament (a PrusaLink printer says none): the calibration's own, once. */
+/**
+ * Calibration runs recorded with no filament or weight (a PrusaLink printer says neither): the calibration's
+ * own, once. One sliced before its weight was kept has it read from its sliced file, while that is still kept.
+ */
 async function fillCalibrationFilaments() {
-  const rows = await db.select().from(printRuns).where(and(sql`${printRuns.reported} ? 'calibrationId'`, sql`${printRuns.filaments} = '[]'::jsonb`));
+  const rows = await db
+    .select()
+    .from(printRuns)
+    .where(and(sql`${printRuns.reported} ? 'calibrationId'`, sql`(${printRuns.filaments} = '[]'::jsonb or ${printRuns.gramsEstimated} is null)`, sql`not (${printRuns.reported} ? 'calibrationFilled')`));
   let filled = 0;
   for (const run of rows) {
     const [cal] = await calibrationRows(eq(calibrations.id, String(run.reported.calibrationId))).limit(1);
     if (!cal) continue;
+    if (cal.grams == null && cal.outputPath) {
+      const grams = await fs.promises
+        .readFile(dataPath(cal.outputPath))
+        .then((b) => slicedGrams(new Uint8Array(b)))
+        .catch(() => null);
+      if (grams != null) {
+        cal.grams = grams;
+        await db.update(calibrations).set({ grams }).where(eq(calibrations.id, cal.id));
+      }
+    }
     const { filament } = withFilament(cal);
+    const filaments = run.filaments.length ? run.filaments.map((f, i) => (i === 0 && f.grams == null ? { ...f, grams: filament.grams } : f)) : [filament];
     await db
       .update(printRuns)
-      .set({ filaments: [filament], gramsEstimated: run.gramsEstimated ?? filament.grams })
+      // Tried once, found or not: the file goes once the print is done.
+      .set({ filaments, gramsEstimated: run.gramsEstimated ?? filament.grams, reported: sql`${printRuns.reported} || '{"calibrationFilled":true}'::jsonb` })
       .where(eq(printRuns.id, run.id));
-    filled++;
+    if (filament.grams != null || !run.filaments.length) filled++;
   }
   if (filled) {
     announce("history", "printers");

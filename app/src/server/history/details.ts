@@ -271,3 +271,22 @@ export async function bambuSliceInfo(host: string, accessCode: string, subtask: 
     client.close();
   }
 }
+
+/**
+ * The weight a sliced .3mf of ours says it prints: its slice_info.config, else the G-code's own
+ * "filament used [g]" lines. Null when it says neither, or cannot be read.
+ */
+export function slicedGrams(file: Uint8Array): number | null {
+  try {
+    const files = unzipSync(file, { filter: (f) => f.name === "Metadata/slice_info.config" || /^Metadata\/plate_\d+\.gcode$/.test(f.name) });
+    const info = files["Metadata/slice_info.config"];
+    const fromInfo = info ? parseSliceInfo(Buffer.from(info).toString("utf8"))?.gramsEstimated : null;
+    if (fromInfo != null) return fromInfo;
+    const gcode = Object.entries(files).find(([name]) => name.endsWith(".gcode"))?.[1];
+    if (!gcode) return null;
+    const tail = Buffer.from(gcode.subarray(Math.max(0, gcode.length - 64 * 1024))).toString("utf8");
+    return parseGcodeTail(tail)?.gramsEstimated ?? null;
+  } catch {
+    return null;
+  }
+}
