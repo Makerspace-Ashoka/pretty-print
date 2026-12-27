@@ -5,6 +5,7 @@ import { Badge } from "@client/ui/badge";
 import { Button } from "@client/ui/button";
 import { TextField } from "@client/ui/fields";
 import { Dialog } from "@client/ui/overlay";
+import { PartThumb } from "@client/ui/part-thumb";
 import { PixelIcon, type IconName } from "@client/ui/pixel/icons";
 import { Select, Swatch } from "@client/ui/select";
 import { Spool3D } from "@client/ui/spool";
@@ -34,6 +35,10 @@ const GroupLabel = ({ id, children, aside }: { id: string; children: ReactNode; 
     {aside}
   </div>
 );
+
+/** A test print's model, drawn small; drawn once from the slicers' own files into public/test-prints. */
+const TestPicture = ({ test, size }: { test: CalibrationTest; size: number }) =>
+  TESTS[test].kind === "print" ? <PartThumb part={{ id: test, title: TESTS[test].name, pictureUrl: `/test-prints/${test}.png`, colourHex: null }} size={size} tip={false} /> : null;
 
 /** A refusal or a failure, said in the box itself. */
 const Problem = ({ children }: { children: ReactNode }) => (
@@ -158,7 +163,7 @@ function NewTest({ printer, data, from, onSent, onClose }: { printer: PrinterVie
           label="Test"
           value={test}
           onChange={setTest}
-          options={tests.map((t) => ({ value: t.id, label: t.name, hint: t.blurb, group: t.kind === "print" ? "Test prints" : "Calibration" }))}
+          options={tests.map((t) => ({ value: t.id, label: t.name, hint: t.short, lead: <TestPicture test={t.id} size={40} />, group: t.kind === "print" ? "Test prints" : "Calibration" }))}
           hint={spec.blurb}
         />
         {spec.range && (
@@ -339,6 +344,7 @@ function RunRow({ code, run, data }: { code: string; run: CalibrationView; data:
   return (
     <li className="px flex flex-col gap-2 bg-well px-3 py-2.5 [--px-c:var(--color-rule)]">
       <div className="flex items-start gap-2.5">
+        <TestPicture test={run.test} size={44} />
         <Swatch hex={swatch} size={18} className="mt-0.5" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -421,7 +427,10 @@ function PickResult({ code, run }: { code: string; run: CalibrationView }) {
 function ValueList({ run }: { run: CalibrationView }) {
   return (
     <div className="flex flex-col gap-2.5 border-t-2 border-dashed border-rule pt-2.5">
-      <p className="m-0 text-[0.86rem] leading-snug text-quiet">{TESTS[run.test].lookFor}</p>
+      <div className="flex items-start gap-3">
+        <TestPicture test={run.test} size={88} />
+        <p className="m-0 text-[0.86rem] leading-snug text-quiet">{TESTS[run.test].lookFor}</p>
+      </div>
       {run.values.length > 0 && (
         <ul className="m-0 grid max-h-[16rem] list-none grid-cols-2 gap-1 overflow-y-auto p-0 sm:grid-cols-3">
           {run.values.map((v, i) => (
