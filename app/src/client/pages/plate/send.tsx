@@ -14,6 +14,7 @@ import { useToast } from "@client/ui/toast";
 import type { PlateFilament, PlateView, PrinterView, SendInput, SendResult } from "@shared/api";
 import { formatDuration, formatGrams } from "@shared/format";
 import { isToolchanger, nozzleChoices, nozzleLabel, plateSize, sendProblem } from "@shared/nozzles";
+import type { AmsTray } from "@shared/printer-state";
 
 import { family } from "@shared/tray-match";
 
@@ -28,10 +29,12 @@ import {
   linkedSlots,
   movesSide,
   rowWords,
+  screenSpool,
   sendInputFor,
   sourceBlock,
   sourcesFor,
   startHotend,
+  usesScreenFilament,
   zoneWords,
   type FilamentLine,
   type HotendOption,
@@ -148,6 +151,8 @@ export function SendOptionsDialog({
 
   // What each box prints from: the spool picked for it, else its own.
   const sources = view ? sourcesFor(view, live) : [];
+  // A Voron with Pretty Screen prints from the one spool set there: nothing to pick, but shown all the same.
+  const screened = view && usesScreenFilament(view, live) ? screenSpool(live) : null;
   const chosen: Record<number, SendSource | undefined> = Object.fromEntries(lines.map((l) => [l.slot, sources.find((s) => s.key === spools[l.slot]) ?? defaultSource(l, sources)]));
   const links = linkedSlots(chosen);
   const groupOf = (slot: number) => links.find((g) => g.includes(slot));
@@ -219,6 +224,7 @@ export function SendOptionsDialog({
         <Boxes
           rows={rows}
           sources={sources}
+          screened={screened}
           h2c={h2c}
           toolchanger={toolchanger}
           printer={view}
@@ -271,7 +277,7 @@ type SendRow = {
 };
 
 /** "AMS 1 · 3", "T2", "Left external": where a spool sits, short enough for under a box. */
-const placeWords = (source: SendSource) =>
+const placeWords = (source: Pick<SendSource, "toolhead" | "place">) =>
   source.toolhead != null && !source.place ? `T${source.toolhead + 1}` : source.place.replace(/ · slot /, " · ").replace(/ spool$/, "").replace(/^External$/, "External spool");
 
 /** A filament's problem or heads-up, under the boxes. */
@@ -294,6 +300,7 @@ function LineNote({ words, tone, slot }: { words: string; tone: "back" | "run" |
 function Boxes({
   rows,
   sources,
+  screened,
   h2c,
   toolchanger,
   printer,
@@ -304,6 +311,8 @@ function Boxes({
 }: {
   rows: SendRow[];
   sources: SendSource[];
+  /** The one spool a Voron with Pretty Screen says it holds (no type: none set). Null on every other printer. */
+  screened: AmsTray | null;
   h2c: boolean;
   toolchanger: boolean;
   printer: PrinterView | undefined;
@@ -317,8 +326,8 @@ function Boxes({
     const out: Array<{ key: string; node: ReactNode }> = [];
     const slot = several ? line.slot : undefined;
     // Not picked yet is a question, not a fault: said quietly. A spool picked that can't be used is red.
-    if (stuck) out.push({ key: `${line.slot}-stuck`, node: <LineNote slot={slot} tone={source ? "back" : "quiet"} words={stuck} /> });
-    else if (own && line.warning) out.push({ key: `${line.slot}-warn`, node: <LineNote slot={slot} tone="run" words={line.warning} /> });
+    if (stuck) out.push({ key: `${line.slot}-stuck`, node: <LineNote slot={slot} tone={source || sources.length === 0 ? "back" : "quiet"} words={stuck} /> });
+    else if ((own || sources.length === 0) && line.warning) out.push({ key: `${line.slot}-warn`, node: <LineNote slot={slot} tone="run" words={line.warning} /> });
     if (moves)
       out.push({
         key: `${line.slot}-moves`,
@@ -358,7 +367,7 @@ function Boxes({
               colourHex={line.filament.colourHex}
               colours={boxGradient(line.filament, [])}
               need
-              spool={source ? { hex: source.colour, colours: source.colour?.slice(0, 7).toUpperCase() === line.filament.colourHex.slice(0, 7).toUpperCase() ? boxGradient(line.filament, []) : null } : sources.length ? null : undefined}
+              spool={source ? { hex: source.colour, colours: source.colour?.slice(0, 7).toUpperCase() === line.filament.colourHex.slice(0, 7).toUpperCase() ? boxGradient(line.filament, []) : null } : sources.length ? null : screened?.type ? { hex: screened.colour, colours: null } : undefined}
               title={`${line.slot}: ${fam} · ${line.filament.colourName}${source ? `, from ${source.place || placeWords(source)}` : ""}`}
               caption={
                 <>
@@ -381,7 +390,7 @@ function Boxes({
                     <span className="text-[0.74rem] leading-snug text-quiet">The printer has not said which nozzles are on.</span>
                   )
                 ) : (
-                  <Where source={source} toolchanger={toolchanger} known={sources.length > 0} />
+                  <Where source={source} screened={screened} toolchanger={toolchanger} known={sources.length > 0} />
                 )
               }
             />
@@ -394,7 +403,9 @@ function Boxes({
 }
 
 /** Under a box off an H2C: where it prints from ("AMS 1 · 3", "T2") and what colour is loaded there. */
-function Where({ source, toolchanger, known }: { source: SendSource | undefined; toolchanger: boolean; known: boolean }) {
+function Where({ source: picked, screened, toolchanger, known }: { source: SendSource | undefined; screened: AmsTray | null; toolchanger: boolean; known: boolean }) {
+  if (screened && !screened.type) return <span className="block px-1 text-[0.8rem] text-quiet">None set</span>;
+  const source = picked ?? (screened ? { ...screened, toolhead: null, place: "External spool" } : undefined);
   if (!source) return <span className="block px-1 text-[0.8rem] text-quiet">{known ? (toolchanger ? "Pick a toolhead" : "Pick a spool") : "Not known yet"}</span>;
   return (
     <span className="flex min-w-0 items-center gap-1.5 px-1 text-[0.82rem] font-semibold" title={`Loaded there: ${[source.type, source.name].filter(Boolean).join(" ") || "filament"}`}>

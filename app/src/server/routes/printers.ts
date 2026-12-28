@@ -32,6 +32,8 @@ import { profileRoutes } from "@server/routes/profiles";
 import { profilesOf, trayViewsFor } from "@server/profiles";
 import { mergedValues } from "@server/profile-resolve";
 import { linkConfigured, linkKindOf } from "@server/links/config";
+import { SCREEN_CODE, checkScreenCode } from "@server/links/pretty-screen";
+import { SPEED_MODES } from "@shared/printer-state";
 import { tempHistoryOf } from "@server/links/temp-history";
 import { withCode } from "@server/ids";
 import { HttpError, adminOnly, body, notFound, slicerOnly, viewer } from "@server/http";
@@ -79,8 +81,12 @@ import {
   PRINTER_ACTIONS,
   PRINTING_STATES,
   controlProblem,
+  lightProblem,
   toolheadProblem,
+  tuneProblem,
+  type LightInput,
   type PrinterControlInput,
+  type TuneInput,
   type ToolheadInput,
 } from "@shared/printer-controls";
 
@@ -330,6 +336,12 @@ const ToolheadActionBody = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("load") }),
   z.object({ kind: z.literal("unload") }),
 ]);
+
+const LightBody = z.object({ on: z.boolean() }).strict() satisfies z.ZodType<LightInput, unknown>;
+const TuneBody = z.union([
+  z.object({ fan: z.number().int("A whole number from 0 to 100.").min(0, "A whole number from 0 to 100.").max(100, "A whole number from 0 to 100.") }).strict(),
+  z.object({ speed: z.enum(SPEED_MODES) }).strict(),
+]) satisfies z.ZodType<TuneInput, unknown>;
 
 const Control = z.object({
   action: z.enum(PRINTER_ACTIONS),
@@ -931,11 +943,27 @@ export const printerRoutes = new Hono()
       // The page shows the address with its login hidden; sending that back means "keep the saved one".
       cameraUrl: !input.cameraUrl ? null : printer.cameraUrl && input.cameraUrl === maskUrl(printer.cameraUrl) ? printer.cameraUrl : input.cameraUrl,
     };
+    let screenCheck: "ok" | "refused" | "offline" | undefined;
     if (link === "bambu") {
       if (input.serial !== undefined) set.serial = input.serial || null;
       if (input.accessCode) set.accessCode = input.accessCode;
       if (input.bedType) set.bedType = input.bedType;
     } else if (link !== "none" && input.apiKey) set.apiKey = input.apiKey;
+    // A Klipper printer's Pretty Screen code: 8 of its own letters and digits. A new one is tried before anything is saved.
+    if (link === "moonraker" && input.accessCode) {
+      const code = input.accessCode.trim().toUpperCase();
+      if (!SCREEN_CODE.test(code)) {
+        const message = "Pretty Screen's code is 8 letters and digits, shown on the printer under Settings.";
+        throw new HttpError(400, message, { accessCode: message });
+      }
+      if (!input.host) throw new HttpError(400, "Add the printer's address first.", { host: "Add the printer's address first." });
+      screenCheck = await checkScreenCode(input.host, code);
+      if (screenCheck === "refused") {
+        const message = "Pretty Screen did not accept this code.";
+        throw new HttpError(400, message, { accessCode: message });
+      }
+      set.accessCode = code;
+    }
     // The sizes to offer: only where the printer cannot say its own, and only what the model has a profile for.
     if (input.nozzles !== undefined && !reportsNozzleOf(printer)) Object.assign(set, await nozzleSizesSet(printer, input.nozzles));
     const [row] = await db
@@ -947,7 +975,7 @@ export const printerRoutes = new Hono()
     clearOptions();
     await syncPrinterLinks();
     announce("printers", "plates");
-    return c.json(await viewOf(row));
+    return c.json({ ...(await viewOf(row)), ...(screenCheck ? { screenCheck } : {}) });
   })
 
   /**
@@ -1146,14 +1174,65 @@ export const printerRoutes = new Hono()
     return c.json({ ok: true });
   })
 
+  /**
+   * Switch the printer's light. The same people and rules as Control; each kind of printer does it its own way
+   * (a Bambu's chamber light, a Klipper printer's through Moonraker).
+   */
+  .post("/:code/light", async (c) => {
+    const { on } = await body(c, LightBody);
+    const [printer] = await db
+      .select()
+      .from(printers)
+      .where(eq(printers.code, normaliseCode(c.req.param("code"))))
+      .limit(1);
+    if (!printer) throw notFound();
+    const link = getLink(printer.id);
+    const problem = lightProblem({ configured: isConfigured(printer), live: link?.state ?? null });
+    if (problem || !link) throw new HttpError(409, problem ?? "The printer is not connected right now.");
+    if (!link.setLight) throw new HttpError(409, "This printer has no light to switch from here.");
+    try {
+      await link.setLight(on);
+    } catch (error) {
+      throw new HttpError(502, (error as Error).message);
+    }
+    return c.json({ ok: true });
+  })
+
+  /** The part fan or the speed mode of a Klipper printer with Pretty Screen, over its MQTT. */
+  .post("/:code/tune", async (c) => {
+    const input = await body(c, TuneBody);
+    const [printer] = await db
+      .select()
+      .from(printers)
+      .where(eq(printers.code, normaliseCode(c.req.param("code"))))
+      .limit(1);
+    if (!printer) throw notFound();
+    const link = getLink(printer.id);
+    const problem = tuneProblem({ configured: isConfigured(printer), live: link?.state ?? null });
+    if (problem || !link) throw new HttpError(409, problem ?? "The printer is not connected right now.");
+    if (link.kind === "bambu" || !link.tune) throw new HttpError(409, "This printer has no Pretty Screen to set that on.");
+    try {
+      await link.tune(input);
+    } catch (error) {
+      throw new HttpError(502, (error as Error).message);
+    }
+    return c.json({ ok: true });
+  })
+
   /** Forget the saved access code, for instance after it was reset on the printer. */
   .delete("/:code/access-code", async (c) => {
-    const [row] = await db
+    let [row] = await db
       .update(printers)
       .set({ accessCode: null })
       .where(eq(printers.code, normaliseCode(c.req.param("code"))))
       .returning();
     if (!row) throw notFound();
+    // A Klipper printer stays connected without it; it only loses what Pretty Screen told us, so look again at whether it reports filament.
+    if (row.link === "moonraker") {
+      [row] = await db.update(printers).set({ reportsFilament: null }).where(eq(printers.id, row.id)).returning();
+      senseAgain(row!);
+      clearOptions();
+    }
     await syncPrinterLinks();
     announce("printers", "plates");
     return c.json(await viewOf(row));

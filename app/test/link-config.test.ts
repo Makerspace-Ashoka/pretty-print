@@ -34,6 +34,12 @@ describe("the key a link is restarted on", () => {
     expect(linkConfigKey({ ...base, host: "h2" })).not.toBe(key);
     expect(linkConfigKey({ ...base, port: 80 })).not.toBe(key);
     expect(linkConfigKey({ ...base, apiKey: "k2" })).not.toBe(key);
+    // Pretty Screen's code: saved, changed or forgotten restarts the link, and never makes it unconfigured.
+    const coded = { ...base, accessCode: "ABCD2345" };
+    expect(linkConfigKey(coded)).not.toBe(key);
+    expect(linkConfigKey({ ...coded, accessCode: "WXYZ2345" })).not.toBe(linkConfigKey(coded));
+    expect(linkConfigured(coded)).toBe(true);
+    expect(linkConfigured({ ...coded, accessCode: null })).toBe(true);
     const prusa = row({ link: "prusalink", host: "h", apiKey: "k" });
     expect(linkConfigKey({ ...prusa, cameraUrl: "rtsp://x" })).not.toBe(linkConfigKey(prusa));
     const bambu = row({ link: "bambu", host: "h", serial: "s", accessCode: "a" });

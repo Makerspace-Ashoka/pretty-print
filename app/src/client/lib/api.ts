@@ -54,12 +54,14 @@ import type {
   Upload,
   Weighed,
 } from "@shared/api";
-import type { PrinterAction, PrinterControlInput, ToolheadInput } from "@shared/printer-controls";
+import type { LightInput, PrinterAction, PrinterControlInput, ToolheadInput, TuneInput } from "@shared/printer-controls";
 import type { BackupView, RestorePreview, RestoreResult } from "@shared/printer-backups";
 import type { MachineSettingsInput, MachineSettingsView } from "@shared/machine-settings";
 import { FILAMENTS, filamentsVersion, setFilaments, watchFilaments, type Filament } from "@shared/filaments";
 import type { PlateStatus, SettablePlateStatus } from "@shared/status";
 import type { TempSample } from "@shared/printer-temps";
+
+import { HELD_MS, createHeld, type Wish } from "./held";
 
 export const SIGN_IN_PATH = "/sign-in";
 
@@ -648,11 +650,14 @@ export async function savePrinterPicture(code: string, pictures: { large: Blob; 
 
 /* ---------- printers (admins) ---------- */
 
+/** What was just asked of the printers and they have not reported back yet. */
+const held = createHeld();
+
 /** Asked again every 10 s as well, in case a live update went missing; every 3 s while one is still connecting, every second while a file goes over. */
 export const usePrinters = () =>
   useQuery({
     queryKey: keys.printers,
-    queryFn: () => request<PrinterView[]>("/printers"),
+    queryFn: async () => held.over(await request<PrinterView[]>("/printers")),
     refetchInterval: (q) =>
       q.state.data?.some((p) => p.live?.upload) ? 1_000 : q.state.data?.some((p) => p.configured && (!p.live || p.live.connection === "connecting")) ? 3_000 : 10_000,
   });
@@ -723,6 +728,37 @@ export function useToolhead() {
     mutationFn: ({ code, input }: { code: string; input: ToolheadInput }) => request<{ ok: true }>(`/printers/${encodeURIComponent(code)}/toolhead`, { method: "POST", json: input }),
   });
 }
+
+/**
+ * Switch something a printer reports back late: it shows at once, holds
+ * while the printer's reports catch up, and goes back if it was refused.
+ */
+function useAsk<Input extends LightInput | TuneInput>(path: "light" | "tune", wishOf: (input: Input) => Wish) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ code, input }: { code: string; input: Input }) => request<{ ok: true }>(`/printers/${encodeURIComponent(code)}/${path}`, { method: "POST", json: input }),
+    onMutate: ({ code, input }) => {
+      const { ask, list } = held.ask(code, wishOf(input), client.getQueryData<PrinterView[]>(keys.printers) ?? []);
+      if (list.length) client.setQueryData(keys.printers, list);
+      return { ask };
+    },
+    onSuccess: (_data, _input, { ask }) => {
+      held.sent(ask);
+      // By then its own word counts again, whatever it is.
+      setTimeout(() => void client.invalidateQueries({ queryKey: keys.printers }), HELD_MS + 50);
+    },
+    onError: (_error, _input, context) => {
+      if (context) client.setQueryData<PrinterView[]>(keys.printers, (list) => list && held.failed(context.ask, list));
+      void client.invalidateQueries({ queryKey: keys.printers });
+    },
+  });
+}
+
+/** Turn a printer's light on or off. */
+export const useLight = () => useAsk<LightInput>("light", ({ on }) => ({ light: on }));
+
+/** Set the part cooling fan or the speed, on a Voron with Pretty Screen. */
+export const useTune = () => useAsk<TuneInput>("tune", (input) => ("fan" in input ? { fan: input.fan } : { speedMode: input.speed }));
 
 /** What a toolchanger's toolhead can be told to do. `index` is 0-based; the screens call it T1 and up. */
 export type ToolheadActionInput = { kind: "pick" } | { kind: "park" } | { kind: "temp"; celsius: number } | { kind: "load" } | { kind: "unload" };

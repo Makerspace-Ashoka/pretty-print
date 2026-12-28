@@ -1,12 +1,12 @@
 import { useState } from "react";
 
-import { usePrinterControl } from "@client/lib/api";
+import { useLight, usePrinterControl } from "@client/lib/api";
 import { Button } from "@client/ui/button";
 import { Dialog } from "@client/ui/overlay";
 import type { IconName } from "@client/ui/pixel/icons";
 import { useToast } from "@client/ui/toast";
 import type { PrinterView } from "@shared/api";
-import { controlProblem, controlsShown, type PrinterAction } from "@shared/printer-controls";
+import { controlProblem, controlsShown, lightProblem, type PrinterAction } from "@shared/printer-controls";
 
 const LOOK: Record<PrinterAction, { icon: IconName; label: string; busy: string }> = {
   home: { icon: "nozzle", label: "Home", busy: "Homing" },
@@ -100,6 +100,29 @@ export function PrinterControls({
         </p>
       </Dialog>
     </div>
+  );
+}
+
+/** The printer's light: yellow while it is on. Not there on a printer with no light to switch from here. */
+export function LightButton({ printer }: { printer: PrinterView }) {
+  const light = useLight();
+  const toast = useToast();
+  const on = printer.live?.light;
+  if (on === undefined) return null;
+  const problem = lightProblem(printer);
+  return (
+    <Button
+      size="s"
+      icon={on ? "bulb-on" : "bulb"}
+      disabled={problem !== null}
+      title={problem ?? (on === null ? `${printer.name} has not said if its light is on. Click to turn it on.` : `Turn the light ${on ? "off" : "on"}`)}
+      aria-label={`Light on ${printer.name}`}
+      aria-pressed={on ?? undefined}
+      onClick={() => light.mutate({ code: printer.code, input: { on: !on } }, { onError: (error) => toast.oops(error) })}
+      className={on && !problem ? "marker-fill !bg-flame !text-on-marker hover:!bg-flame-2" : ""}
+    >
+      {on === null ? "Light" : on ? "Light on" : "Light off"}
+    </Button>
   );
 }
 

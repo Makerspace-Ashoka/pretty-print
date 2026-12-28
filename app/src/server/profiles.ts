@@ -95,6 +95,8 @@ export function liveTrays(printer: Printer, { empty = false }: { empty?: boolean
   if (!link || link.state.connection !== "online") return [];
   // `empty`: an AMS's empty slots too (never an empty outside spool), so they can be shown in their places.
   if (link.kind === "bambu") return link.state.trays.filter((t) => t.type || (empty && t.unit >= 0));
+  // A Klipper printer with Pretty Screen: the one spool set on its screen (only there while the screen is online).
+  if (link.state.screen && !(link.state.toolheads?.length)) return link.state.trays.filter((t) => t.type);
   return (link.state.toolheads ?? [])
     .filter((h) => h.filament?.type)
     .map((h) => ({ index: h.index, unit: -2, slot: h.index, extruder: h.index, type: h.filament!.type, colour: h.filament!.colour, infoIdx: null, label: `Toolhead ${h.index + 1}` }) as unknown as AmsTray & { label?: string });

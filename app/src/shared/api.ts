@@ -571,6 +571,8 @@ export type PrinterView = {
   job: PrinterJobView | null;
   /** The last print started on the printer itself (not sent from here) that has ended, from the history. */
   lastOutside: OutsideRunView | null;
+  /** Only in the answer to saving LAN details with a new Pretty Screen code: how trying it went. "refused" is never saved. */
+  screenCheck?: "ok" | "refused" | "offline";
 };
 
 /** A print started on the printer (Bambu Studio, its screen, a USB stick), as its page shows it once it ends. */

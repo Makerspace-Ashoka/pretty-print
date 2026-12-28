@@ -19,7 +19,7 @@ import { PrinterAlerts } from "../printers/alerts";
 import { PrinterHistory } from "./history";
 import { ArtFloor, PrinterArt } from "../printers/art";
 import { LiveCamera } from "../printers/camera";
-import { EStop } from "../printers/controls";
+import { EStop, LightButton } from "../printers/controls";
 import { Help } from "../printers/help";
 import { nozzleMismatch } from "../printers/nozzle-words";
 import { JobSection } from "../printers/job";
@@ -30,8 +30,8 @@ import { drawingOf } from "../printers/status";
 import { TempPanel } from "../printers/temp-panel";
 import { ControlsSection } from "../printers/toolhead";
 import { Toolheads } from "../printers/toolheads";
-import { Trays } from "../printers/trays";
-import { jobShownOf, onlineOf } from "../printers/words";
+import { Trays, TraysUnknown } from "../printers/trays";
+import { jobShownOf, noFilamentWhy, onlineOf, screenOf } from "../printers/words";
 
 import { ConfigBackups } from "./config-backups";
 import { PrinterSettings, PrinterSettingsButton } from "./machine-settings";
@@ -112,9 +112,10 @@ function Printer({ printer }: { printer: PrinterView }) {
       }
     >
       <div {...menu} className="grid items-start gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-        {/* On a phone the page is one column: E-stop, Sync now and the settings gear come first, above the camera. */}
-        <div className="flex items-center justify-end gap-2 lg:hidden">
+        {/* On a phone the page is one column: E-stop, the light, Sync now and the settings gear come first, above the camera. */}
+        <div className="flex flex-wrap items-center justify-end gap-2 lg:hidden">
           <EStop printer={printer} />
+          <LightButton printer={printer} />
           <SyncButton printers={[printer]} label="Sync now" />
           <PrinterSettingsButton onOpen={openSettings} />
         </div>
@@ -130,6 +131,7 @@ function Printer({ printer }: { printer: PrinterView }) {
             <div className="flex flex-col items-end gap-2 max-lg:hidden">
               <div className="flex items-center gap-2">
                 <EStop printer={printer} />
+                <LightButton printer={printer} />
                 <SyncButton printers={[printer]} label="Sync now" />
                 <PrinterSettingsButton onOpen={openSettings} />
               </div>
@@ -221,11 +223,12 @@ function Filament({ printer }: { printer: PrinterView }) {
   const online = onlineOf(printer.live);
   const toolheads = online?.toolheads ?? [];
   if (!online) return null;
+  const unknown = noFilamentWhy(printer);
   return (
     <section aria-label="Temperatures and filament" className="flex flex-col gap-4 border-t border-rule pt-4">
       <Heading>Temperatures</Heading>
       <TempPanel printer={printer} live={online} />
-      {toolheads.length > 0 ? <Toolheads printer={printer} toolheads={toolheads} /> : online.trays.length > 0 ? <Trays trays={online.trays} using={online.trayNow} /> : null}
+      {toolheads.length > 0 ? <Toolheads printer={printer} toolheads={toolheads} /> : online.trays.length > 0 ? <Trays trays={online.trays} using={online.trayNow} /> : unknown ? <TraysUnknown why={unknown} /> : null}
     </section>
   );
 }
@@ -322,6 +325,27 @@ const Saved = ({ yes }: { yes: boolean }) =>
     <NotSet />
   );
 
+/** Where the second connection to a Voron, to its own touchscreen, stands. */
+function Screen({ printer }: { printer: PrinterView }) {
+  switch (screenOf(printer)) {
+    case "none":
+      return <NotSet />;
+    case "online":
+      return (
+        <span className="inline-flex items-center gap-1.5">
+          <PixelIcon name="check" size={12} className="text-done-deep" />
+          Connected
+        </span>
+      );
+    case "connecting":
+      return <span className="text-quiet">Connecting</span>;
+    case "refused":
+      return <span className="text-back-deep">Wrong code. Type the new one from the printer.</span>;
+    case "offline":
+      return <span className="text-run-deep">Not answering</span>;
+  }
+}
+
 function Lan({ printer, onChange }: { printer: PrinterView; onChange: () => void }) {
   const save = useSavePrinter();
   const id = useId();
@@ -364,6 +388,9 @@ function Lan({ printer, onChange }: { printer: PrinterView; onChange: () => void
               </Fact>
               <Fact label="API key">
                 <Saved yes={printer.hasApiKey} />
+              </Fact>
+              <Fact label="Pretty Screen">
+                <Screen printer={printer} />
               </Fact>
               <Fact label="Camera">{printer.cameraUrl ? <Mono>{printer.cameraUrl}</Mono> : <span className="font-normal text-faint">Found automatically</span>}</Fact>
             </>

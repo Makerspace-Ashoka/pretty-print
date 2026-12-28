@@ -29,6 +29,8 @@ export function makeLink(p: LinkRow): AnyLink | null {
         port: p.port,
         apiKey: p.apiKey,
         model: p.model,
+        // Pretty Screen's access code, when one is saved: a second connection for the filament, fan and speed.
+        accessCode: p.accessCode,
       });
     case "prusalink":
       return new PrusaLinkLink({

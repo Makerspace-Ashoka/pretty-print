@@ -93,6 +93,23 @@ function traysOf(print: Json): AmsTray[] {
   return out;
 }
 
+/** The chamber light nodes a printer reports ("chamber_light", and on the H2 series "chamber_light2"), with their modes. */
+export function lightNodesOf(print: Json): Array<{ node: string; mode: string }> {
+  if (!Array.isArray(print.lights_report)) return [];
+  const out: Array<{ node: string; mode: string }> = [];
+  for (const entry of print.lights_report) {
+    if (isObject(entry) && typeof entry.node === "string" && entry.node.startsWith("chamber_light") && typeof entry.mode === "string") out.push({ node: entry.node, mode: entry.mode });
+  }
+  return out;
+}
+
+/** On when any chamber light is on or flashing; off when all are off; undefined when the printer reports none. */
+export function lightOf(print: Json): boolean | undefined {
+  const nodes = lightNodesOf(print);
+  if (nodes.length === 0) return undefined;
+  return nodes.some((n) => n.mode === "on" || n.mode === "flashing");
+}
+
 /** print.fun is a hex bit field; bit 29 set means commands must be signed (Developer Mode off). */
 function commandsAllowedOf(print: Json): boolean | null {
   if (typeof print.fun !== "string" || !/^[0-9a-f]+$/i.test(print.fun)) return null;
@@ -316,10 +333,20 @@ export class PrinterLink {
       tempRanges: rangesOf(p),
       trays: traysOf(p),
       trayNow: isObject(p.ams) ? num((p.ams as Json).tray_now) : null,
+      light: lightOf(p),
       alerts: bambuAlerts(p),
       mapping: Array.isArray(p.mapping) ? p.mapping.map(num).filter((n): n is number => n !== null) : null,
       commandsAllowed: commandsAllowedOf(p) ?? this.state.commandsAllowed,
     });
+  }
+
+  /** Switch the chamber light(s) it reports. Publishes one ledctrl for each, as Bambu Studio does. */
+  async setLight(on: boolean): Promise<void> {
+    const nodes = lightNodesOf(this.report);
+    if (nodes.length === 0) throw new Error("This printer has no light to switch from here.");
+    for (const { node } of nodes) {
+      await this.publish({ system: { sequence_id: nextSequence(), command: "ledctrl", led_node: node, led_mode: on ? "on" : "off", led_on_time: 500, led_off_time: 500, loop_times: 0, interval_time: 0 } });
+    }
   }
 
   /** A file going over to it from here, for the screens; null once it is done or has failed. */

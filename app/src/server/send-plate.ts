@@ -23,6 +23,7 @@ import { NO_COLOUR_SETTINGS, colourLabel } from "@shared/profile-colours";
 import { isToolchanger, nozzleCount, nozzleWhere, rackMapping, sendProblem, sendTarget } from "@shared/nozzles";
 import { clashWords, filamentsOf, kindClash } from "@shared/plate-filaments";
 import { lookOf } from "@shared/printer-look";
+import { screenSendProblem, screenSendWarning } from "@shared/screen-filament";
 
 /** What a printer reports while it has nothing on: free to start a print. */
 /** The printer states a new print can start from. */
@@ -75,6 +76,9 @@ export async function sendPlate(plate: PlateRow, options: SendInput): Promise<"s
   const link = printerCanTake(printer);
 
   const view = { ...printer, look: printer.look ?? lookOf(printer.brand, printer.model), link: linkKindOf(printer) };
+  // A Klipper printer with Pretty Screen prints with what is loaded: nothing set is a refusal (every other printer keeps its own rules).
+  const unseen = screenSendProblem({ link: view.link, hasAccessCode: Boolean(printer.accessCode) }, link.state);
+  if (unseen) throw new HttpError(409, unseen);
   const planned = filamentsOf(plate);
   // A Bambu is told its tray and nozzle choices; a toolchanger its toolheads (its slots). Other printers print what was planned.
   const toolchanger = isToolchanger(view, link.state);
@@ -167,6 +171,15 @@ export async function sendPlate(plate: PlateRow, options: SendInput): Promise<"s
  * when they agree, or when the printer cannot say what is in the tray.
  */
 export async function sendWarning(plate: PlateRow, options: SendInput): Promise<string | null> {
+  if (plate.printer.link === "moonraker") {
+    // A different kind of material on a Pretty Screen printer is one quiet warning, never a refusal.
+    const printer = { link: "moonraker", hasAccessCode: Boolean(plate.printer.accessCode) };
+    for (const f of filamentsOf(plate)) {
+      const warning = screenSendWarning(printer, getLink(plate.printer.id)?.state, f.material);
+      if (warning) return warning;
+    }
+    return null;
+  }
   if (plate.printer.link !== "bambu") return null;
   const picked = chosenFilaments(plate, options);
   for (const [i, f] of picked.entries()) {

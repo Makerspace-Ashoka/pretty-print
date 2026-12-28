@@ -37,7 +37,7 @@ export function SetUp({ printer, open, onClose }: { printer: PrinterView; open: 
       footer={
         <>
           <Button onClick={close}>Cancel</Button>
-          <Button kind="main" type="submit" form={form} icon="check" busy={save.isPending && "Saving"}>
+          <Button kind="main" type="submit" form={form} icon="check" busy={save.isPending && savingWords(printer, save)}>
             Save
           </Button>
         </>
@@ -47,6 +47,9 @@ export function SetUp({ printer, open, onClose }: { printer: PrinterView; open: 
     </Drawer>
   );
 }
+
+/** A new Pretty Screen code is tried on the printer before it is saved, which takes a few seconds. */
+const savingWords = (printer: PrinterView, save: ReturnType<typeof useSavePrinter>) => (printer.link === "moonraker" && save.variables?.accessCode ? "Checking the code" : "Saving");
 
 /** Its own component, so every opening starts from what is saved. */
 export function SetUpForm({
@@ -89,6 +92,7 @@ export function SetUpForm({
             apiKey: apiKey.trim(),
             cameraUrl: camera.trim(),
             port: link === "moonraker" && port.trim() ? Number(port.trim()) : null,
+            ...(link === "moonraker" ? { accessCode: accessCode.trim() } : {}),
           };
     save.mutate(
       {
@@ -98,7 +102,9 @@ export function SetUpForm({
       {
         onSuccess: (saved) => {
           cheerBuddy();
-          toast.say(saved.configured ? `The ${saved.name} is set up. Connecting to it now.` : `Saved. The ${saved.name} still needs ${missingOf(saved)}.`);
+          if (saved.screenCheck === "offline") toast.warn(`Saved, but Pretty Screen on the ${saved.name} did not answer. The filament shows once it does.`);
+          // "ok": the page says Connected.
+          else if (!saved.screenCheck) toast.say(saved.configured ? `The ${saved.name} is set up. Connecting to it now.` : `Saved. The ${saved.name} still needs ${missingOf(saved)}.`);
           onDone();
         },
         onError: (error) => {
@@ -143,6 +149,35 @@ export function SetUpForm({
         className="[&_input]:font-mono"
       />
       {printer.hasApiKey && <ForgetKey printer={printer} />}
+    </div>
+  );
+  const code = (label: string, placeholder: string, where: string, optional = false) => (
+    <div className="flex flex-col gap-2">
+      <TextField
+        label={label}
+        optional={optional}
+        type="password"
+        autoComplete="new-password"
+        value={accessCode}
+        onChange={(e) => setAccessCode(e.target.value)}
+        error={fields.accessCode}
+        placeholder={printer.hasAccessCode ? "••••••••" : placeholder}
+        hint={printer.hasAccessCode ? `One is saved. Type a new one only to replace it.${optional ? ` ${where}` : ""}` : where}
+        className="[&_input]:font-mono"
+      />
+      {printer.hasAccessCode &&
+        (forgetting ? (
+          <Forget printer={printer} onClose={() => setForgetting(false)} />
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-well px-3 py-1.5 text-[0.86rem]">
+            <span className="flex items-center gap-2 text-quiet">
+              <PixelIcon name="lock" size={12} />A code is saved for the {printer.name}.
+            </span>
+            <Button kind="ghost" size="s" icon="trash" onClick={() => setForgetting(true)} className="text-back-deep">
+              Forget it
+            </Button>
+          </div>
+        ))}
     </div>
   );
   const cameraField = (
@@ -202,32 +237,7 @@ export function SetUpForm({
             spellCheck={false}
             className="[&_input]:font-mono"
           />
-          <div className="flex flex-col gap-2">
-            <TextField
-              label="Access code"
-              type="password"
-              autoComplete="new-password"
-              value={accessCode}
-              onChange={(e) => setAccessCode(e.target.value)}
-              error={fields.accessCode}
-              placeholder={printer.hasAccessCode ? "••••••••" : "8 letters and digits"}
-              hint={printer.hasAccessCode ? "One is saved. Type a new one only to replace it." : "8 characters, shown under Network. It changes if someone resets it on the printer."}
-              className="[&_input]:font-mono"
-            />
-            {printer.hasAccessCode &&
-              (forgetting ? (
-                <Forget printer={printer} onClose={() => setForgetting(false)} />
-              ) : (
-                <div className="flex flex-wrap items-center justify-between gap-2 bg-well px-3 py-1.5 text-[0.86rem]">
-                  <span className="flex items-center gap-2 text-quiet">
-                    <PixelIcon name="lock" size={12} />A code is saved for the {printer.name}.
-                  </span>
-                  <Button kind="ghost" size="s" icon="trash" onClick={() => setForgetting(true)} className="text-back-deep">
-                    Forget it
-                  </Button>
-                </div>
-              ))}
-          </div>
+          {code("Access code", "8 letters and digits", "8 characters, shown under Network. It changes if someone resets it on the printer.")}
           <Select
             label="Build plate"
             value={bedType}
@@ -252,12 +262,13 @@ export function SetUpForm({
             />
           )}
           {secret}
+          {link === "moonraker" && code("Pretty Screen access code", "From the printer", "On the printer: Settings, Access code.", true)}
           {cameraField}
         </>
       )}
       {inline && (
         <div className="flex justify-end">
-          <Button kind="main" type="submit" icon="check" busy={save.isPending && "Saving"}>
+          <Button kind="main" type="submit" icon="check" busy={save.isPending && savingWords(printer, save)}>
             Save
           </Button>
         </div>
@@ -295,18 +306,24 @@ function ForgetKey({ printer }: { printer: PrinterView }) {
   );
 }
 
-/** Are you sure? Forgetting the code cuts the printer off until someone types it again. Asked in place, inside the drawer. */
+/**
+ * Are you sure? Forgetting the code cuts a Bambu printer off until someone types it again; a Voron only loses
+ * what comes from Pretty Screen. Asked in place, inside the drawer.
+ */
 function Forget({ printer, onClose }: { printer: PrinterView; onClose: () => void }) {
   const toast = useToast();
   const forget = useForgetAccessCode();
+  const screen = printer.link === "moonraker";
   return (
     <div role="alertdialog" aria-labelledby="forget-title" className="px bg-back-wash p-3.5 [--px-c:color-mix(in_srgb,var(--color-back)_25%,var(--color-back-wash))]">
       <div id="forget-title" className="flex items-center gap-2 text-[0.92rem] font-bold text-back-deep">
         <PixelIcon name="warning" size={12} />
-        Forget the access code?
+        Forget the {screen ? "Pretty Screen " : ""}access code?
       </div>
       <p className="mb-0 mt-1 text-[0.86rem] leading-snug text-quiet">
-        Pretty Print stops talking to the {printer.name} until someone types the code again. Do this if the code was changed on the printer.
+        {screen
+          ? `The ${printer.name} stays connected. Its filament, fan and speed are gone from here until someone types the code again.`
+          : `Pretty Print stops talking to the ${printer.name} until someone types the code again. Do this if the code was changed on the printer.`}
       </p>
       <div className="mt-3 flex flex-wrap justify-end gap-2">
         <Button size="s" onClick={onClose} autoFocus>
@@ -320,7 +337,8 @@ function Forget({ printer, onClose }: { printer: PrinterView; onClose: () => voi
           onClick={() =>
             forget.mutate(printer.code, {
               onSuccess: () => {
-                toast.say(`Forgot the ${printer.name}'s access code.`);
+                // On a Voron the page says it: Pretty Screen, Not set.
+                if (!screen) toast.say(`Forgot the ${printer.name}'s access code.`);
                 onClose();
               },
               onError: (error) => toast.oops(error),

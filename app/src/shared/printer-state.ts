@@ -76,6 +76,17 @@ export type PrinterAlert = {
   level: "error" | "warning";
 };
 
+/**
+ * The second connection to a Voron's own touchscreen (Pretty Screen), made when its access code is saved.
+ * It never decides whether the printer itself is online.
+ */
+export type ScreenLink = {
+  /** refused: the code is wrong or was replaced on the printer. offline: nothing answers, or the printer behind it is gone. */
+  status: "connecting" | "online" | "refused" | "offline";
+};
+export const SPEED_MODES = ["silent", "standard", "sport", "ludicrous"] as const;
+export type SpeedMode = (typeof SPEED_MODES)[number];
+
 export type PrinterState = {
   connection: "connecting" | "online" | "offline" | "error";
   error: string | null;
@@ -119,6 +130,14 @@ export type PrinterState = {
   axisMax?: { x: number; y: number; z: number };
   /** Klipper has shut down (after an emergency stop, or an error) and needs a firmware restart. */
   firmwareDown?: boolean;
+  /** Its light: on, off, or null when it can be switched but has not said. Missing when there is none to switch from here. */
+  light?: boolean | null;
+  /** Only with a Pretty Screen access code saved. Its spool arrives in `trays`, as one external spool (empty type when none is set). */
+  screen?: ScreenLink;
+  /** Part cooling fan in percent. Only from Pretty Screen, while it is online. */
+  fan?: number | null;
+  /** Null when the speed was set to something in between. Only from Pretty Screen, while it is online. */
+  speedMode?: SpeedMode | null;
   trays: AmsTray[];
   /** Tray feeding now, as an ams_mapping index, or null. */
   trayNow: number | null;

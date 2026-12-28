@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { bestRow, defaultSource, filamentLines, groupHeader, hotendOptions, hotendsOf, linkedSlots, movesSide, rowWarning, rowWords, sendGroups, sendInputFor, sendOptionsFor, slicedNozzle, sourceBlock, sourcesFor, startHotend } from "@client/pages/plate/send-rows";
+import { screenSendProblem, screenSendWarning, bestRow, defaultSource, filamentLines, groupHeader, hotendOptions, hotendsOf, linkedSlots, movesSide, rowWarning, rowWords, sendGroups, sendInputFor, sendOptionsFor, slicedNozzle, sourceBlock, sourcesFor, startHotend } from "@client/pages/plate/send-rows";
 import type { PlateFilament } from "@shared/api";
 import { nozzleChoices } from "@shared/nozzles";
 import { nozzleMismatch, readingsOf } from "@client/pages/printers/nozzle-words";
@@ -316,5 +316,41 @@ describe("mapping boxes to what is loaded", () => {
       { tray: 0, extruder: 0, hotend: 3 },
       { tray: 4, extruder: 1, hotend: 9 },
     ]);
+  });
+});
+
+describe("a Klipper printer with Pretty Screen", () => {
+  const voron = { look: { base: "voron2", extruders: 1, ams: false, spools: 1 }, link: "moonraker", name: "November", nozzle: "0.4", hasAccessCode: true } as const;
+  const spool = (type: string | null) => ({ ...tray(254, 0, type, type ? "#FF0000" : null, -1), unit: -1, slot: 0 });
+  const online = (type: string | null) => live({ screen: { status: "online" }, trays: [spool(type)] });
+  const plate = { slot: 1, filament: { material: "PLA", colourName: "Red", colourHex: "#FF0000", profile: "eSUN PLA+", tray: null, extruder: null } as unknown as PlateFilament };
+
+  it("refuses with nothing set on the printer, in the words the server uses", () => {
+    expect(screenSendProblem(voron, online(null))).toBe("Set the filament on the printer first.");
+    expect(filamentLines(voron, online(null), [plate.filament])[0]!.problem).toBe("Set the filament on the printer first.");
+  });
+  it("prints with a warning when the screen cannot be seen, as without a code", () => {
+    const words = "Can't see which filament is loaded: Pretty Screen is not connected.";
+    for (const status of ["offline", "refused", "connecting"] as const) {
+      expect(screenSendProblem(voron, live({ screen: { status } }))).toBeNull();
+      expect(screenSendWarning(voron, live({ screen: { status } }), "PLA")).toBe(words);
+    }
+  });
+  it("uses whatever is loaded, and another material is one warning, not a refusal", () => {
+    expect(screenSendProblem(voron, online("PLA"))).toBeNull();
+    const [same] = filamentLines(voron, online("PLA-CF"), [plate.filament]);
+    expect(same).toMatchObject({ problem: null, warning: null, place: "External spool" });
+    const [other] = filamentLines(voron, online("PETG"), [plate.filament]);
+    expect(other!.problem).toBeNull();
+    expect(other!.warning).toBe("PETG is loaded on the printer, but this plate is PLA.");
+    expect(screenSendWarning(voron, online("PETG"), "PLA")).toBe(other!.warning);
+  });
+  it("leaves every other printer to its own rules", () => {
+    expect(screenSendProblem({ link: "moonraker", hasAccessCode: false }, live({}))).toBeNull();
+    expect(screenSendProblem({ link: "prusalink", hasAccessCode: true }, live({}))).toBeNull();
+    expect(screenSendProblem({ link: "bambu", hasAccessCode: true }, live({}))).toBeNull();
+    // A toolchanger keeps its toolheads.
+    expect(screenSendProblem({ ...u1, hasAccessCode: true }, live({ screen: { status: "offline" }, toolheads: [head(0, "PLA", "#FF0000")] }))).toBeNull();
+    expect(filamentLines(u1, live({ toolheads: [head(0, null, null)] }), [plate.filament])[0]!.problem).toContain("T1 has no filament");
   });
 });

@@ -17,7 +17,9 @@ export function drawingOf(printer: PrinterView): Pick<ComponentProps<typeof Prin
   const printerBusy = reading.doing === "printing" || reading.doing === "paused";
   const doing: Doing = !online && plate ? (plate.status === "sending" ? "idle" : "printing") : reading.doing;
   const percent = (printerBusy ? online?.percent : plate?.progress?.percent) ?? 0;
-  const spools: Array<Spool | null> | undefined = online?.toolheads?.map((t) => (t.filament ? { colour: t.filament.colour, remain: null } : null));
+  // The spool hanging on its side: a toolchanger's toolheads, or the one spool a printer without a filament box holds.
+  const lone = online?.trays.length === 1 && online.trays[0]!.unit < 0 && online.trays[0]!.type ? online.trays[0]! : null;
+  const spools: Array<Spool | null> | undefined = online?.toolheads?.map((t) => (t.filament ? { colour: t.filament.colour, remain: null } : null)) ?? (lone ? [{ colour: lone.colour, remain: lone.remain }] : undefined);
   return {
     look: printer.look,
     accent: printer.accent,

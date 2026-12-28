@@ -3,6 +3,9 @@ import { mm, nozzleBlock, nozzleChoices, nozzleLabel, placeOf, plateSize, RACK_S
 import type { AmsTray, HotendReading, PrinterState } from "@shared/printer-state";
 import { clashWords, kindClash } from "@shared/plate-filaments";
 import { bestTray, colourDistance, family, sameFamily, trayWarning } from "@shared/tray-match";
+import { screenSendProblem, screenSendWarning, usesScreenFilament } from "@shared/screen-filament";
+
+export { SCREEN_NOT_CONNECTED, SET_FILAMENT_FIRST, screenSendProblem, screenSendWarning, screenSpool, usesScreenFilament } from "@shared/screen-filament";
 
 /*
  * What the send dialog lists: a printer's loaded filaments, grouped by the
@@ -198,7 +201,7 @@ const FAR = 180;
  * nothing near its colour was loaded) prints from the nearest loaded spool of its material. A printer that
  * reports nothing (offline, or never) has no problems to show.
  */
-export function filamentLines(printer: Pick<PrinterView, "look" | "link">, live: PrinterState | null | undefined, filaments: readonly PlateFilament[]): FilamentLine[] {
+export function filamentLines(printer: Pick<PrinterView, "look" | "link"> & { hasAccessCode?: boolean }, live: PrinterState | null | undefined, filaments: readonly PlateFilament[]): FilamentLine[] {
   const trays = live?.trays ?? [];
   const heads = live?.toolheads ?? [];
   const toolchanger = printer.link !== "bambu" && heads.length > 0;
@@ -216,6 +219,8 @@ export function filamentLines(printer: Pick<PrinterView, "look" | "link">, live:
       const otherColour = !problem && far(head?.filament?.colour);
       return { ...line, feeds: index, place, problem, warning: otherColour ? `${place} holds another colour now than the plate shows.` : null, mismatch: Boolean(head?.filament?.type) && (Boolean(problem) || otherColour) };
     }
+    // A Klipper printer with Pretty Screen: the one spool set on its screen. Nothing set is a refusal; another material only a warning.
+    if (live && usesScreenFilament(printer, live)) return { ...line, tray: null, feeds: null, place: "External spool", problem: screenSendProblem(printer, live), warning: screenSendWarning(printer, live, filament.material) };
     if (printer.link !== "bambu" || !live) return { ...line, tray: filament.tray };
     if (filament.tray == null) {
       const best = bestTray(trays.filter((t) => t.type), filament.material, filament.colourHex);

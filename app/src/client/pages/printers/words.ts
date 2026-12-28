@@ -1,5 +1,5 @@
 import type { OutsideRunView, PrintEnd, PrinterJobView, PrinterView } from "@shared/api";
-import type { AmsTray, PrinterState } from "@shared/printer-state";
+import type { AmsTray, PrinterState, ScreenLink } from "@shared/printer-state";
 import type { IconName } from "@client/ui/pixel/icons";
 import type { Tone } from "@client/ui/status";
 
@@ -119,9 +119,10 @@ export function tookOf(job: Pick<PrinterJobView, "sentAt" | "finishedAt">): numb
 /** Free to start a print: what "send" needs. */
 export const isFree = (live: PrinterView["live"]) => live?.connection === "online" && ["IDLE", "FINISH", "FAILED"].includes(live.gcodeState ?? "IDLE");
 
-/** "A1", "HT1", "Outside", or which outside spool. */
+/** "A1", "HT1", "Outside", or which outside spool; just "Spool" when the printer holds no other. */
 export function slotName(tray: AmsTray, trays: AmsTray[]) {
   if (tray.unit < 0) {
+    if (trays.length === 1) return "Spool";
     if (trays.filter((t) => t.unit < 0).length < 2) return "Outside";
     return tray.index === 254 ? "Outside L" : "Outside R";
   }
@@ -143,6 +144,27 @@ export function missingOf(p: Pick<PrinterView, "host" | "serial" | "hasAccessCod
   const gaps = [!p.host && "an address", p.link === "bambu" && !p.serial && "a serial number", p.link === "bambu" && !p.hasAccessCode && "an access code"].filter(Boolean) as string[];
   if (gaps.length < 2) return gaps.join("");
   return `${gaps.slice(0, -1).join(", ")} and ${gaps.at(-1)}`;
+}
+
+/** Where the connection to a Voron's Pretty Screen stands. "none": no code saved. */
+export type ScreenStanding = ScreenLink["status"] | "none";
+export function screenOf({ hasAccessCode, live }: Pick<PrinterView, "hasAccessCode" | "live">): ScreenStanding {
+  return hasAccessCode ? (live?.screen?.status ?? "connecting") : "none";
+}
+
+/** Why a Voron with a code saved is not showing its filament, or null when it can. */
+export function noFilamentWhy(printer: Pick<PrinterView, "link" | "hasAccessCode" | "live">): string | null {
+  if (printer.link !== "moonraker") return null;
+  switch (screenOf(printer)) {
+    case "connecting":
+      return "Connecting to Pretty Screen.";
+    case "refused":
+      return "Not known: the Pretty Screen access code is wrong. Type the new one under LAN details.";
+    case "offline":
+      return "Not known: Pretty Screen is not answering.";
+    default:
+      return null;
+  }
 }
 
 export const DEVELOPER_MODE =

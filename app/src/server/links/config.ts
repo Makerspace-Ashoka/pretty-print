@@ -54,7 +54,7 @@ export function linkConfigKey(p: LinkRow): string | null {
     kind === "bambu"
       ? [p.host, p.serial, p.accessCode]
       : kind === "moonraker"
-        ? [p.host, p.port, p.apiKey, p.model]
+        ? [p.host, p.port, p.apiKey, p.model, p.accessCode]
         : [p.host, p.port, p.apiKey, p.cameraUrl];
   return [kind, ...parts.map((x) => x ?? "")].join("|");
 }

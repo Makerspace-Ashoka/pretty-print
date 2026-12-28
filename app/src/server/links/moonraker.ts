@@ -8,6 +8,9 @@ import type {
   ToolheadReading,
 } from "@shared/printer-state";
 
+import type { TuneInput } from "@shared/printer-controls";
+
+import { PrettyScreen, type ScreenReport, type ScreenStatus } from "./pretty-screen";
 import type { Link } from "./types";
 import { blankState, jobName } from "./types";
 import { bodyWithProgress, throttledProgress, uploadTimeoutMs } from "./upload-body";
@@ -24,6 +27,8 @@ export type MoonrakerConfig = {
   apiKey?: string | null;
   /** The printer model, e.g. "Snapmaker U1": the U1 has a stock snapshot camera. */ model?:
     string | null;
+  /** Pretty Screen's access code, when one is saved: a second connection (MQTT) for the loaded filament, fan and speed. */
+  accessCode?: string | null;
 };
 
 /** What a toolhead can be told to do (a toolchanger, like the Snapmaker U1). */
@@ -349,6 +354,54 @@ export function moonrakerState(
   return out;
 }
 
+/** Names a chamber, case or lamp light might go by in a Klipper config. */
+const LIGHT_NAME = /cavity|chamber|case|enclosure|light|lamp/i;
+
+/** How a printer's light is switched and read, found from what its Klipper has (see findLight). */
+export type LightKind =
+  /** Moonraker's wled strip "chamber"; on is a macro, off is Moonraker's own call. */
+  | { kind: "wled"; idle: string; printing: string | null }
+  /** A Klipper led, neopixel or dotstar: SET_LED. */
+  | { kind: "led"; name: string; object: string }
+  /** An output pin: SET_PIN. */
+  | { kind: "pin"; name: string; object: string }
+  /** The nozzle lights, with macros (a Voron with a Stealthburner): the neopixels in its chain say whether they are on. */
+  | { kind: "nozzle"; on: string; off: string; pixels: string[] };
+
+/** The first light a printer has to switch, from the object names Klipper lists; null when none. `hasChamberStrip` says whether Moonraker has a wled strip "chamber". */
+export function findLight(names: readonly string[], hasChamberStrip: boolean): LightKind | null {
+  const macros = new Map<string, string>();
+  for (const n of names) {
+    const m = /^gcode_macro (.+)$/i.exec(n);
+    if (m) macros.set(m[1]!.toLowerCase(), m[1]!);
+  }
+  const idle = macros.get("idle_chamber_light");
+  if (hasChamberStrip && idle) return { kind: "wled", idle, printing: macros.get("printing_chamber_light") ?? null };
+  for (const n of names) {
+    const m = /^(led|neopixel|dotstar) (.+)$/i.exec(n);
+    if (m && LIGHT_NAME.test(m[2]!)) return { kind: "led", name: m[2]!, object: n };
+  }
+  for (const n of names) {
+    const m = /^output_pin (.+)$/i.exec(n);
+    if (m && LIGHT_NAME.test(m[1]!)) return { kind: "pin", name: m[1]!, object: n };
+  }
+  const on = macros.get("set_nozzle_leds_on");
+  const off = macros.get("set_nozzle_leds_off");
+  if (on && off) return { kind: "nozzle", on, off, pixels: names.filter((n) => /^neopixel /i.test(n)) };
+  return null;
+}
+
+/** Is any of a Klipper led's chips lit? Colour data is a list of [red, green, blue, white?] per chip, each 0 to 1. Null when it is not that. */
+export function ledOn(colourData: unknown, whiteOnly = false): boolean | null {
+  if (!Array.isArray(colourData) || colourData.length === 0) return null;
+  const chips = colourData.filter(Array.isArray) as unknown[][];
+  if (chips.length === 0) return null;
+  // The nozzle chain holds rainbow LEDs without a white one: only the white channel says the light is on.
+  return chips.some((chip) => (whiteOnly ? typeof chip[3] === "number" && chip[3] > 0.5 : chip.some((v) => typeof v === "number" && v > 0)));
+}
+
+const level = (v: boolean) => (v ? 1 : 0);
+
 export class MoonrakerLink implements Link {
   readonly kind = "moonraker" as const;
   state: PrinterState = blankState();
@@ -362,9 +415,68 @@ export class MoonrakerLink implements Link {
   private port: number | null;
   private nextId = 1;
   private pending = new Map<number, (r: any) => void>();
+  /** Pretty Screen, when its code is saved. It never decides `connection` or `error`. */
+  private screen: PrettyScreen | null = null;
+  private screenStatus: ScreenStatus = "connecting";
+  private screenReport: ScreenReport | null = null;
+  private lightKind: LightKind | null = null;
+  /** What the switch says now: undefined until it has been read once, null when it cannot be told. */
+  private lightNow: boolean | null | undefined = undefined;
+  private lightTimer: ReturnType<typeof setInterval> | null = null;
+  private lightSoon: ReturnType<typeof setTimeout> | null = null;
+  /** The light and its way of switching are looked for once per connection to Moonraker. */
+  private lightLooked = false;
 
   constructor(private config: MoonrakerConfig) {
     this.port = config.port ?? null;
+    if (config.accessCode) {
+      this.screen = new PrettyScreen(
+        { host: config.host, accessCode: config.accessCode },
+        {
+          update: (status, report) => {
+            this.screenStatus = status;
+            this.screenReport = report;
+            this.replace(this.view(this.state));
+          },
+        },
+      );
+      this.state = this.view(this.state);
+    }
+  }
+
+  /** The state with what comes from beside Moonraker laid over it: Pretty Screen's spool, fan and speed, and the light. */
+  private view(state: PrinterState): PrinterState {
+    const out: PrinterState = { ...state };
+    const report = this.screenStatus === "online" ? this.screenReport : null;
+    if (this.screen) {
+      out.screen = { status: this.screenStatus };
+      if (report) {
+        out.fan = report.fan;
+        out.speedMode = report.speedMode;
+      } else {
+        delete out.fan;
+        delete out.speedMode;
+      }
+      // A toolchanger keeps its own toolheads' filament; this is for a printer with one spool.
+      if (!out.toolheads?.length) {
+        const f = report?.filament ?? null;
+        out.trays = report
+          ? [{ index: 254, unit: -1, slot: 0, extruder: 0, type: f?.type ?? null, colour: f?.colour ?? null, name: f ? [f.brand, f.colourName].filter(Boolean).join(" ") || null : null, infoIdx: null, remain: null }]
+          : [];
+        out.trayNow = f && (out.gcodeState === "RUNNING" || out.gcodeState === "PAUSE") ? 254 : null;
+      }
+    }
+    // The light: Pretty Screen's when it reports one (Moonraker's wled only echoes what was last sent); else Moonraker's way of switching one.
+    const screenLight = report ? report.light : undefined;
+    const light = screenLight !== undefined ? screenLight : this.lightKind ? (this.lightNow ?? null) : undefined;
+    if (light === undefined) delete out.light;
+    else out.light = light;
+    return out;
+  }
+
+  private replace(state: PrinterState) {
+    this.state = state;
+    for (const l of this.listeners) l(this.state);
   }
 
   private get base() {
@@ -390,12 +502,15 @@ export class MoonrakerLink implements Link {
   start() {
     if (!this.stopped) return;
     this.stopped = false;
+    this.screen?.start();
     void this.connect();
   }
 
   stop() {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
+    this.stopLight();
+    this.screen?.stop();
     this.socket?.close();
     this.socket = null;
   }
@@ -495,7 +610,7 @@ export class MoonrakerLink implements Link {
     }
   }
 
-  private rpc(method: string, params?: Json): Promise<any> {
+  private rpc(method: string, params?: Json, timeoutMs = 10000): Promise<any> {
     return new Promise((resolve, reject) => {
       const ws = this.socket;
       if (!ws || ws.readyState !== 1)
@@ -504,7 +619,7 @@ export class MoonrakerLink implements Link {
       const t = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error("The printer did not answer."));
-      }, 10000);
+      }, timeoutMs);
       this.pending.set(id, (msg) => {
         clearTimeout(t);
         if (msg.error)
@@ -543,6 +658,7 @@ export class MoonrakerLink implements Link {
     ws.addEventListener("close", () => {
       if (this.socket !== ws) return;
       this.socket = null;
+      this.stopLight();
       if (this.stopped) return;
       this.status = {};
       if (this.state.connection !== "error")
@@ -579,6 +695,7 @@ export class MoonrakerLink implements Link {
       this.retry = 2000;
       this.status = {};
       this.apply(sub?.status ?? {});
+      void this.startLight(names);
     } catch {
       // Klipper may still be starting; the socket's close or the next report will sort it out.
       this.socket?.close();
@@ -587,11 +704,125 @@ export class MoonrakerLink implements Link {
 
   private apply(patch: Json) {
     merge(this.status, patch);
-    this.set({
-      ...moonrakerState(this.status, this.state),
-      connection: "online",
-      lastReportAt: Date.now(),
-    });
+    this.replace(this.view({ ...this.state, ...moonrakerState(this.status, this.state), connection: "online", lastReportAt: Date.now() }));
+  }
+
+  /* ---------- the light ---------- */
+
+  private stopLight() {
+    if (this.lightTimer) clearInterval(this.lightTimer);
+    if (this.lightSoon) clearTimeout(this.lightSoon);
+    this.lightTimer = this.lightSoon = null;
+    this.lightLooked = false;
+  }
+
+  /** Find the light once Klipper's objects are known, then read it every few seconds: Moonraker does not push wled's state and rainbow LEDs change all the time. */
+  private async startLight(names: string[]) {
+    if (this.lightLooked) return;
+    this.lightLooked = true;
+    let strip = false;
+    try {
+      strip = Boolean((await this.rpc("machine.wled.strips"))?.strips?.chamber);
+    } catch {
+      /* no wled in this Moonraker */
+    }
+    if (this.stopped || this.socket?.readyState !== 1) return;
+    this.lightKind = findLight(names, strip);
+    if (!this.lightKind) {
+      this.lightNow = undefined;
+      this.replace(this.view(this.state));
+      return;
+    }
+    await this.refreshLight();
+    if (this.stopped || !this.lightLooked) return;
+    this.lightTimer = setInterval(() => void this.refreshLight(), 4000);
+  }
+
+  private async queryObjects(objects: string[]): Promise<Json> {
+    const res = await this.rpc("printer.objects.query", { objects: Object.fromEntries(objects.map((o) => [o, null])) });
+    return isObject(res?.status) ? res.status : {};
+  }
+
+  /** What the light is now, or null when it cannot be told. */
+  private async readLight(kind: LightKind): Promise<boolean | null> {
+    switch (kind.kind) {
+      case "wled": {
+        const status = (await this.rpc("machine.wled.strips"))?.strips?.chamber?.status;
+        return status === "on" ? true : status === "off" ? false : null;
+      }
+      case "led": {
+        const o = (await this.queryObjects([kind.object]))[kind.object];
+        return isObject(o) ? ledOn(o.color_data) : null;
+      }
+      case "pin": {
+        const o = (await this.queryObjects([kind.object]))[kind.object];
+        return isObject(o) && typeof o.value === "number" ? o.value > 0 : null;
+      }
+      case "nozzle": {
+        if (kind.pixels.length === 0) return null;
+        const q = await this.queryObjects(kind.pixels);
+        const seen = kind.pixels.map((n) => (isObject(q[n]) ? ledOn(q[n].color_data, true) : null)).filter((v): v is boolean => v !== null);
+        return seen.length === 0 ? null : seen.some(Boolean);
+      }
+    }
+  }
+
+  /** Read the light and tell everyone only when it changed. */
+  private async refreshLight() {
+    const kind = this.lightKind;
+    if (!kind || this.stopped || this.socket?.readyState !== 1) return;
+    let now: boolean | null;
+    try {
+      now = await this.readLight(kind);
+    } catch {
+      return;
+    }
+    if (this.lightKind !== kind || now === this.lightNow) return;
+    this.lightNow = now;
+    this.replace(this.view(this.state));
+  }
+
+  async setLight(on: boolean) {
+    // Pretty Screen's light first, when its report has one (even null: its controller does not answer, and its refusal says so).
+    if (this.screen && this.screenStatus === "online" && this.screenReport?.light !== undefined) {
+      await this.screen.request("set_light", { on });
+      return;
+    }
+    const kind = this.lightKind;
+    if (!kind) throw new Error("This printer has no light to switch from here.");
+    const printing = this.state.gcodeState === "RUNNING" || this.state.gcodeState === "PAUSE";
+    switch (kind.kind) {
+      case "wled":
+        if (on) await this.gcode([printing && kind.printing ? kind.printing : kind.idle]);
+        else
+          try {
+            await this.rpc("machine.wled.off", { chamber: "" }, 15000);
+          } catch (error) {
+            // Moonraker turns it off, then fails reading the brightness back: it did go off.
+            if (!/brightness/i.test((error as Error).message)) throw error;
+          }
+        break;
+      case "led":
+        await this.gcode([`SET_LED LED=${kind.name} RED=${level(on)} GREEN=${level(on)} BLUE=${level(on)} WHITE=${level(on)}`]);
+        break;
+      case "pin":
+        await this.gcode([`SET_PIN PIN=${kind.name} VALUE=${level(on)}`]);
+        break;
+      case "nozzle":
+        await this.gcode([on ? kind.on : kind.off]);
+        break;
+    }
+    // Read it at once, and again once the printer has settled.
+    await this.refreshLight();
+    if (this.lightSoon) clearTimeout(this.lightSoon);
+    this.lightSoon = setTimeout(() => void this.refreshLight(), 1500);
+  }
+
+  /** The part fan or the speed mode, through Pretty Screen. */
+  async tune(input: TuneInput) {
+    if (!this.screen) throw new Error("Pretty Screen is not set up for this printer.");
+    if ("fan" in input) await this.screen.request("set_fan", { percent: input.fan });
+    else await this.screen.request("set_speed", { mode: input.speed });
   }
 
   /** A small file from the printer (a thumbnail), for the print history; null on any trouble or past `bytes`. */

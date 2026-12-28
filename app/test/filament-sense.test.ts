@@ -16,6 +16,16 @@ describe("does a printer say what is loaded", () => {
     const toolheads = [{ index: 0, temp: 20, target: 0, active: true, filament: { type: "PLA", colour: "#FF0000", name: null } }];
     expect(senseFilament("moonraker", state({ toolheads }))).toBe(true);
   });
+  it("a Klipper printer with Pretty Screen does at once, even with nothing loaded and before it has reported", () => {
+    expect(senseFilament("moonraker", state({ screen: { status: "connecting" }, connection: "connecting", lastReportAt: null }))).toBe(true);
+    expect(senseFilament("moonraker", state({ screen: { status: "offline" } }))).toBe(true);
+  });
+  it("a code saved means it does, whatever was saved before", () => {
+    expect(reportsFilamentOf({ link: "moonraker", reportsFilament: false, accessCode: "ABCD2345" })).toBe(true);
+    expect(reportsFilamentOf({ link: "moonraker", reportsFilament: null, accessCode: "ABCD2345" })).toBe(true);
+    expect(reportsFilamentOf({ link: "moonraker", reportsFilament: null, accessCode: null })).toBe(false);
+    expect(reportsFilamentOf({ link: "prusalink", reportsFilament: null, accessCode: "ABCD2345" })).toBe(false);
+  });
   it("a plain Klipper printer does not", () => expect(senseFilament("moonraker", state({}))).toBe(false));
   it("the saved answer wins; before it, only Bambus", () => {
     expect(reportsFilamentOf({ link: "moonraker", reportsFilament: true })).toBe(true);

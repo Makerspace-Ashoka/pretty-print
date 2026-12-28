@@ -1,4 +1,4 @@
-import type { PrinterState } from "./printer-state";
+import type { PrinterState, SpeedMode } from "./printer-state";
 
 /*
  * What can be done to a printer from the Printers page, and when. The page
@@ -166,4 +166,28 @@ export function toolheadProblem(input: ToolheadInput, printer: ToolheadPrinter):
     case "bed":
       return heaterTempProblem(input.temp, heaterMax("bed", printer.model, live));
   }
+}
+
+/** POST /api/printers/:code/light */
+export type LightInput = { on: boolean };
+/** POST /api/printers/:code/tune: a Voron with Pretty Screen. One of the two at a time. */
+export type TuneInput = { fan: number } | { speed: SpeedMode };
+
+/** Why the light can't be switched now, or null when it can. The page and the server use the same words. */
+export function lightProblem(printer: { configured: boolean; live: PrinterState | null }): string | null {
+  const live = printer.live;
+  if (!printer.configured || !live || live.connection !== "online") return "The printer is not connected right now.";
+  if (live.light === undefined) return "This printer has no light to switch from here.";
+  if (live.commandsAllowed === false) return DEVELOPER_MODE_OFF;
+  if (live.firmwareDown) return "The printer's firmware has stopped. Restart it first.";
+  return null;
+}
+
+/** Why the fan and speed can't be set now, or null when they can. */
+export function tuneProblem(printer: { configured: boolean; live: PrinterState | null }): string | null {
+  const live = printer.live;
+  if (!printer.configured || !live || live.connection !== "online") return "The printer is not connected right now.";
+  if (live.screen?.status !== "online") return "Pretty Screen is not connected.";
+  if (live.firmwareDown) return "The printer's firmware has stopped. Restart it first.";
+  return null;
 }

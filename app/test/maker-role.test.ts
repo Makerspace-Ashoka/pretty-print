@@ -37,6 +37,8 @@ describe("maker role", () => {
       ["GET", "/api/printers/M-ABCD/profiles"],
       ["POST", "/api/printers"],
       ["POST", "/api/printers/M-ABCD/control"],
+      ["POST", "/api/printers/M-ABCD/light"],
+      ["POST", "/api/printers/M-ABCD/tune"],
       ["PATCH", "/api/printers/M-ABCD"],
       ["PUT", "/api/printers/order"],
     ] as const) {

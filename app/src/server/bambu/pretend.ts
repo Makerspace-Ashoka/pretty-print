@@ -49,6 +49,7 @@ export class PretendLink extends PrinterLink {
   private gcode = "IDLE";
   private active = 0;
   private caliTray = 254;
+  private lit = false;
 
   constructor(private readonly shape: PretendShape) {
     super({ host: "pretend", serial: "PRETEND", accessCode: "" });
@@ -84,6 +85,13 @@ export class PretendLink extends PrinterLink {
     const print = (message.print ?? {}) as Json;
     const command = typeof print.command === "string" ? print.command : null;
     if (message.pushing) {
+      this.pushAll();
+      return Promise.resolve();
+    }
+    // The chamber light switches like a real one.
+    const system = message.system as Json | undefined;
+    if (system && system.command === "ledctrl") {
+      this.lit = system.led_mode === "on";
       this.pushAll();
       return Promise.resolve();
     }
@@ -210,6 +218,7 @@ export class PretendLink extends PrinterLink {
       bed_temper: this.temps.bed,
       bed_target_temper: this.targets.bed,
       chamber_temper: this.temps.chamber,
+      lights_report: [{ node: "chamber_light", mode: this.lit ? "on" : "off" }],
     };
     if (two) {
       report.device = {

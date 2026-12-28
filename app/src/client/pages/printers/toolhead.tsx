@@ -24,23 +24,27 @@ import {
 
 import { HeatReadout } from "./temp-panel";
 import { Temperatures } from "./temps";
+import { Tune, canTune } from "./tune";
 import { onlineOf } from "./words";
 
 /**
  * The Controls section of the card, always there. When the printer can't be
  * moved (printing, not set up, not answering) it is one line saying why,
- * so the card stays calm; otherwise the controls themselves.
+ * so the card stays calm; otherwise the controls themselves. A Voron with
+ * Pretty Screen has its fan and speed there either way.
  */
 export function ControlsSection({ printer, id }: { printer: PrinterView; id: string }) {
   const blocked = toolheadBlocked(printer);
+  const tune = canTune(printer);
   return (
     <section id={id} tabIndex={-1} aria-label={`Controls for ${printer.name}`} className="border-t border-rule pt-4 outline-none">
       <h3 className="m-0 mb-2.5 text-[0.78rem] font-semibold uppercase tracking-[0.06em] text-faint">Controls</h3>
-      {blocked ? (
-        <Why tone="block">{blocked}</Why>
-      ) : (
-        <div className="px bg-well p-3 [--px-c:var(--color-rule)] sm:p-4">
-          <Panel printer={printer} />
+      {/* The fan and speed still work then, so the line says what does not. */}
+      {blocked && <Why tone="block">{tune ? `Move, heat and filament: ${blocked.replace(/^./, (c) => c.toLowerCase())}` : blocked}</Why>}
+      {(!blocked || tune) && (
+        <div className={`px flex flex-col gap-4 bg-well p-3 [--px-c:var(--color-rule)] sm:p-4 ${blocked ? "mt-3" : ""}`}>
+          {!blocked && <Panel printer={printer} />}
+          <Tune printer={printer} alone={blocked !== null} />
         </div>
       )}
     </section>
@@ -230,7 +234,7 @@ function Panel({ printer }: { printer: PrinterView }) {
   );
 }
 
-function Group({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
+export function Group({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
   return (
     <section aria-label={title} className="flex flex-col gap-2.5 border-t border-dashed border-rule pt-3">
       <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -243,7 +247,7 @@ function Group({ title, aside, children }: { title: string; aside?: ReactNode; c
 }
 
 /** Why something here can't be used, in a word or two. */
-function Why({ tone, children }: { tone?: "block"; children: ReactNode }) {
+export function Why({ tone, children }: { tone?: "block"; children: ReactNode }) {
   return (
     <p role={tone === "block" ? "status" : undefined} className={`m-0 flex items-start gap-2 text-[0.84rem] leading-snug ${tone === "block" ? "text-run-deep" : "text-quiet"}`}>
       <PixelIcon name={tone === "block" ? "lock" : "info"} size={12} className="mt-[3px] flex-none" />

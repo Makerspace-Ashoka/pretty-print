@@ -1,4 +1,5 @@
 import type { PrinterState } from "@shared/printer-state";
+import type { TuneInput } from "@shared/printer-controls";
 import type { TempSample } from "@shared/printer-temps";
 
 /**
@@ -45,6 +46,10 @@ export interface Link {
   ): Promise<void>;
   /** Pick up, park, heat, load or unload one toolhead of a toolchanger (0-based index). Undefined when the printer is not one. */
   toolheadAction?(index: number, action: ToolheadActionInput): Promise<void>;
+  /** Switch its light (chamber, case or nozzle lights, whichever it has). Undefined when the printer has none to switch from here. */
+  setLight?(on: boolean): Promise<void>;
+  /** Set the part fan or the speed mode through Pretty Screen. Undefined when the printer has no such screen. */
+  tune?(input: TuneInput): Promise<void>;
   /** Wake a camera that sleeps until asked (the Snapmaker U1's). Call it again every half minute while someone watches. */
   wakeCamera?(): Promise<void>;
   /** Where its camera is, if it has one. A snapshot is a JPEG to fetch again and again. */
