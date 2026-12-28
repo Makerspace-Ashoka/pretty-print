@@ -1,6 +1,6 @@
 {
     "bottom_shell_layers": "5",
-    "enable_wrapping_detection": "1",
+    "enable_wrapping_detection": "0",
     "from": "User",
     "inherits": "0.20mm High Quality @BBL H2C",
     "name": "0.20mm Voron Part Settings @BBL H2C",

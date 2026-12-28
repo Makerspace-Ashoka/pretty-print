@@ -1,5 +1,5 @@
 {
-    "enable_wrapping_detection": "1",
+    "enable_wrapping_detection": "0",
     "from": "User",
     "inherits": "0.12mm Balanced Quality @BBL H2C 0.2 nozzle",
     "name": "0.12mm Voron Quality @BBL H2C 0.2 nozzle",
