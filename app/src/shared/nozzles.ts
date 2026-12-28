@@ -349,5 +349,11 @@ export const COLOUR_PAINT_OFF = "Needs a printer with an AMS or several toolhead
 export function rackMapping(hotends: readonly HotendReading[] | undefined, filaments: ReadonlyArray<{ hotend?: number | null; extruder?: number | null }>, sides: ReadonlyArray<number | null>): number[] | null {
   if (!hotends?.some((h) => h.mounted == null)) return null;
   const known = new Set(hotends.map((h) => h.id));
-  return filaments.map((f, i) => (f.hotend != null && known.has(f.hotend) ? f.hotend : (sides[i] ?? f.extruder ?? 0)));
+  // The hotend on the right carriage goes by the rack slot it came from, as Bambu Studio sends it: the printer refuses
+  // the print ("ERROR STATE", 0500-4046) when it is called 0.
+  const from = hotends.find((h) => h.mounted === 0)?.fromRack;
+  return filaments.map((f, i) => {
+    const at = f.hotend != null && known.has(f.hotend) ? f.hotend : (sides[i] ?? f.extruder ?? 0);
+    return at === 0 && from ? from + 0x0f : at;
+  });
 }

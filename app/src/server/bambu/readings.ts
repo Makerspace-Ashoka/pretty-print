@@ -109,12 +109,14 @@ export function nozzlesOf(print: Json): NozzleReading[] {
  * (DevNozzleSystem.cpp): an id's low hex digit is its number and a high digit of 1 puts it on the rack, so
  * 0 is the right carriage, 1 the left, and 0x10–0x15 the H2C's rack slots 1–6. `nozzle.exist` is a bitmask by
  * id: a rack slot whose bit is clear is empty, even while the report still lists it (its hotend went onto a
- * carriage). A mounted hotend's `addr_id` is the rack slot it came from, counted from 0.
+ * carriage). The slot the right carriage's hotend came from is `nozzle.tar_id` (0x10–0x15), or the hotend's own
+ * `addr_id`, counted from 0; an H2C may send only the first.
  */
 export function hotendsOf(print: Json): HotendReading[] {
   const info = dig(print, "device", "nozzle", "info");
   if (!Array.isArray(info)) return [];
   const exist = num(dig(print, "device", "nozzle", "exist"));
+  const target = num(dig(print, "device", "nozzle", "tar_id"));
   const out: HotendReading[] = [];
   for (const entry of info) {
     if (!isObject(entry)) continue;
@@ -124,7 +126,7 @@ export function hotendsOf(print: Json): HotendReading[] {
     if (!onRack && id > 1) continue;
     if (exist !== null && id < 31 && ((exist >> id) & 1) === 0) continue;
     const type = typeof entry.type === "string" && entry.type.trim() !== "" ? entry.type.trim() : null;
-    const addr = num(entry.addr_id);
+    const addr = id === 0 && target !== null && target >> 4 === 1 ? target & 0xf : num(entry.addr_id);
     out.push({
       id,
       diameter: sizeOf(entry.diameter),
