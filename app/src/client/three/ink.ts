@@ -333,7 +333,8 @@ export function makeInkModel(geometry: BufferGeometry, colour: string): InkModel
 
   let line: LineMaterial | null = null;
   if (creases) {
-    line = new LineMaterial({ color: INK, linewidth: 1.7 });
+    // Both sides: a mirrored model turns its lines' little strips to face away.
+    line = new LineMaterial({ color: INK, linewidth: 1.7, side: DoubleSide });
     const edges = new LineSegments2(creases, line);
     edges.raycast = () => {};
     object.add(edges);

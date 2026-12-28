@@ -7,6 +7,7 @@ import type { Bounds, LoadedModel, Placement, Quat, Vec2, Vec3 } from "./types";
  *
  * A placement is { rotation, position, scale? }:
  *   scale:    a stretch along the mesh's own axes about c, before it turns (none: 1, 1, 1);
+ *             a mirrored model has a negative x, and only x (see mirrored);
  *   rotation: a quaternion applied to the raw mesh about the centre c of its raw bbox;
  *   position: the plate point [x, y] under the centre of the rotated bbox.
  * After rotating, the model drops so its lowest point sits on z = 0.
@@ -37,7 +38,7 @@ export function rotatedBounds(model: Pick<LoadedModel, "geometry" | "bounds">, r
   const [kx, ky, kz] = scale;
   const q = toQuaternion(rotation);
   if (q.equals(new Quaternion())) {
-    const [sx, sy, sz] = [model.bounds.size[0] * kx, model.bounds.size[1] * ky, model.bounds.size[2] * kz];
+    const [sx, sy, sz] = [model.bounds.size[0] * Math.abs(kx), model.bounds.size[1] * Math.abs(ky), model.bounds.size[2] * Math.abs(kz)];
     return boundsFrom([-sx / 2, -sy / 2, -sz / 2], [sx / 2, sy / 2, sz / 2]);
   }
   // Rotation matrix entries, so the loop is plain arithmetic.
@@ -202,6 +203,29 @@ export function sameRotation(a: Quat, b: Quat): boolean {
 /** Compose: turn by `by` (in plate axes) after `current`. */
 export function rotateBy(current: Quat, by: Quat): Quat {
   return fromQuaternion(toQuaternion(by).multiply(toQuaternion(current)).normalize());
+}
+
+/** Has it been mirrored (an odd number of its sides point the other way)? */
+export const isMirrored = (s: Vec3) => s[0] * s[1] * s[2] < 0;
+
+/**
+ * Mirror a turned and stretched model across a plate axis (0: left to right,
+ * 1: front to back, 2: top to bottom), as you see it standing there.
+ *
+ * With M the mirror and F the flip of the mesh's own x, M · R · S = (M · R · F) · (F · S),
+ * and M · R · F is a plain turn again. So any mirror is a turn plus a minus on
+ * the x scale, which is also how a matrix from the server reads back
+ * (Matrix4.decompose), and mirroring twice gives back what there was.
+ */
+export function mirrored(rotation: Quat, scale: Vec3, axis: 0 | 1 | 2): { rotation: Quat; scale: Vec3 } {
+  const [x, y, z, w] = rotation;
+  // M · R · M: the turn seen in the mirror. Its axis keeps the mirrored part and flips the rest.
+  const seen: Quat = axis === 0 ? [x, -y, -z, w] : axis === 1 ? [-x, y, -z, w] : [-x, -y, z, w];
+  // M · F: nothing for x, else a half turn about the axis that is neither x nor M's.
+  const half: Quat = axis === 0 ? IDENTITY_QUAT : axis === 1 ? [0, 0, 1, 0] : [0, 1, 0, 0];
+  const turned = fromQuaternion(toQuaternion(seen).multiply(toQuaternion(half)));
+  // + 0 makes −0 a plain 0.
+  return { rotation: turned.map((n) => n + 0) as Quat, scale: [-scale[0], scale[1], scale[2]] };
 }
 
 /** A quaternion from a three Quaternion. */

@@ -10,7 +10,7 @@ import type { PrinterBed } from "@shared/geometry/printers";
 import { plateReach } from "@shared/geometry/reach";
 import type { LoadedModel } from "@shared/geometry/types";
 
-import { moveTo, placeAll, refit, rescale, settle, startLayout, troubles, turn, type Models } from "../plate-builder/layout";
+import { mirror, moveTo, placeAll, refit, rescale, settle, startLayout, troubles, turn, type Models } from "../plate-builder/layout";
 import { Stage } from "../plate-builder/stage";
 import { BarButton } from "../plate-builder/toolbar";
 import { TOOLS, toolForKey, type Tool } from "../plate-builder/tools";
@@ -18,12 +18,12 @@ import type { OwnPlacement } from "./calibrate-logic";
 
 /*
  * The bed of the calibrate box's printer with one uploaded model on it, from
- * the plate builder's own pieces: lay it on a face, rotate it, scale it, drag
- * it. Loaded only once a model is up, so the printer page stays light.
+ * the plate builder's own pieces: lay it on a face, rotate it, scale it,
+ * mirror it, drag it. Loaded only once a model is up, so the printer page stays light.
  */
 
 /** The plate builder's tools that make sense for one model: no painting, cloning or removing. */
-const HERE: readonly Tool[] = ["flat", "turn", "scale"];
+const HERE: readonly Tool[] = ["flat", "turn", "scale", "mirror"];
 const SHOWN = TOOLS.filter((t) => HERE.includes(t.tool));
 
 type Props = {
@@ -117,7 +117,7 @@ function OnBed({ upload, model, bed, colour, paused, onPlace }: Props & { model:
     return () => window.removeEventListener("keydown", listen, true);
   }, [tool, paused]);
 
-  // L, R and S pick a tool, as in the plate builder, while the view has the keyboard.
+  // L, R, S and M pick a tool, as in the plate builder, while the view has the keyboard.
   const keys = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input, textarea")) return;
     const want = toolForKey(e.key);
@@ -142,6 +142,7 @@ function OnBed({ upload, model, bed, colour, paused, onPlace }: Props & { model:
         onMove={(copyId, at) => setLayout((l) => moveTo(l, copyId, at))}
         onTurn={(copyId, rotation) => setLayout((l) => turn(l, { [copyId]: rotation }, models, bed))}
         onScale={(copyId, scale) => setLayout((l) => rescale(l, { [copyId]: scale }, models, bed))}
+        onMirror={(copyId, axis) => setLayout((l) => mirror(l, [copyId], axis, models, bed))}
         compact
       />
       <div role="toolbar" aria-label="Model tools" className="px px-card absolute top-3 right-3 z-10 flex flex-col gap-0.5 p-1 [--px-d:3px] max-sm:top-2 max-sm:right-2">

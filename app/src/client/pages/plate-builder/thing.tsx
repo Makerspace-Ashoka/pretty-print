@@ -4,6 +4,7 @@ import { MathUtils, Plane, Quaternion, Vector3, type BufferGeometry, type Group,
 
 import { makeInkModel, makePatch, makeShadow, setPatchColour, setStops, type Height } from "@client/three/ink";
 import { ensureBvh, fastRaycast } from "@shared/geometry/bvh";
+import { isMirrored } from "@shared/geometry/placement";
 import type { Vec2 } from "@shared/geometry/types";
 
 import type { Placed } from "./layout";
@@ -86,15 +87,21 @@ export function Thing({ placed, colour, stops, look, mode, onDrag, onDrop, onPic
   const lift = useRef(0);
   const [tx, ty, tz] = transform.translation;
   const [qx, qy, qz, qw] = transform.rotation;
-  // A new size snaps in; only moves and turns glide.
+  // A new size snaps in; only moves and turns glide. A mirrored model snaps whole: its turn changes with it, and gliding would spin it.
   const [kx, ky, kz] = transform.scale ?? [1, 1, 1];
   useLayoutEffect(() => {
     pivot.current?.scale.set(kx, ky, kz);
     invalidate();
   }, [kx, ky, kz, invalidate]);
+  const flipped = isMirrored([kx, ky, kz]);
+  const wasFlipped = useRef(flipped);
   useLayoutEffect(() => {
     goal.current.at.set(tx, ty, tz);
     goal.current.turn.set(qx, qy, qz, qw);
+    if (wasFlipped.current !== flipped) {
+      wasFlipped.current = flipped;
+      pivot.current?.quaternion.set(qx, qy, qz, qw);
+    }
     if (!landed.current && pivot.current) {
       // The first time, it drops in from above.
       landed.current = true;
@@ -103,7 +110,7 @@ export function Thing({ placed, colour, stops, look, mode, onDrag, onDrop, onPic
       lift.current = calm() ? 0 : 60;
     }
     invalidate();
-  }, [tx, ty, tz, qx, qy, qz, qw, invalidate]);
+  }, [tx, ty, tz, qx, qy, qz, qw, flipped, invalidate]);
 
   useFrame((_, delta) => {
     const group = pivot.current;

@@ -1,7 +1,7 @@
-import { BoxGeometry } from "three";
+import { BoxGeometry, Matrix4, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 
-import { addCopies, arranged, cloneCopies, collide, fromMatrix, keepOnBed, mapPaint, misfits, moveTo, offBed, patchPaint, placeAll, refit, removeCopies, rescale, settle as settleOn, setPaint, startLayout, takeOff, tidy, troubles, turn, whyNot, type Layout } from "@client/pages/plate-builder/layout";
+import { addCopies, arranged, cloneCopies, collide, fromMatrix, keepOnBed, mapPaint, mirror, misfits, moveTo, offBed, patchPaint, placeAll, refit, removeCopies, rescale, settle as settleOn, setPaint, startLayout, takeOff, tidy, troubles, turn, whyNot, type Layout } from "@client/pages/plate-builder/layout";
 import { boundsFrom } from "@shared/geometry/finish";
 import { matrixOf, rotatedBounds } from "@shared/geometry/placement";
 import type { PrinterBed } from "@shared/geometry/printers";
@@ -280,5 +280,48 @@ describe("scale", () => {
     expect(placed.transform.world.min[0]).toBeGreaterThanOrEqual(0);
     expect(placed.transform.world.min[1]).toBeGreaterThanOrEqual(0);
     expect(troubles([placed], bed).size).toBe(0);
+  });
+});
+
+describe("mirror", () => {
+  // Turned oddly, stretched and off the middle, so nothing lines up by luck.
+  const tilted: Quat = [0.2, -0.3, 0.4, Math.sqrt(1 - 0.29)];
+  const models = { a: box(60, 40, 20) };
+  const at: Vec2 = [120, 110];
+  const start = (rotation: Quat): Layout => ({ ...startLayout([{ id: "a", copies: 1 }]), copies: [{ id: "a#1", partId: "a", n: 1, at, rotation, scale: [1, 0.5, 1.5] }] });
+  const corners = (l: Layout) => {
+    const placed = placeAll(l, models)[0]!;
+    const m = new Matrix4().fromArray(matrixOf(placed.transform));
+    return { m, world: placed.transform.world, points: [[0, 0, 0], [60, 0, 0], [0, 40, 0], [0, 0, 20]].map(([x, y, z]) => new Vector3(x, y, z).applyMatrix4(m).toArray()) };
+  };
+
+  for (const axis of [0, 1, 2] as const) {
+    for (const [name, rotation] of [["standing straight", [0, 0, 0, 1] as Quat], ["tilted", tilted]] as const) {
+      it(`flips every point across axis ${axis}, in place, ${name}`, () => {
+        const before = corners(start(rotation));
+        const flipped = mirror(start(rotation), ["a#1"], axis, models, bed);
+        const after = corners(flipped);
+        const middle = (before.world.min[axis] + before.world.max[axis]) / 2;
+        before.points.forEach((p, i) => p.forEach((v, k) => expect(after.points[i]![k]).toBeCloseTo(k === axis ? 2 * middle - v : v, 4)));
+        expect(after.m.determinant()).toBeLessThan(0);
+        after.world.min.forEach((v, k) => expect(v).toBeCloseTo(before.world.min[k]!, 4));
+        after.world.size.forEach((v) => expect(v).toBeGreaterThan(0));
+
+        // Saved and opened again it is the same, and mirrored back it is as it was.
+        const c = flipped.copies[0]!;
+        const read = fromMatrix(models.a, [...after.m.elements]);
+        read.scale.forEach((v, k) => expect(v).toBeCloseTo(c.scale[k]!, 3));
+        expect(Math.abs(read.rotation.reduce((n, v, k) => n + v * c.rotation[k]!, 0))).toBeCloseTo(1, 6);
+        const back = corners(mirror(flipped, ["a#1"], axis, models, bed));
+        before.points.forEach((p, i) => p.forEach((v, k) => expect(back.points[i]![k]).toBeCloseTo(v, 4)));
+      });
+    }
+  }
+
+  it("mirrors only the copy picked, and a clone comes out mirrored too", () => {
+    const two = settle(startLayout([{ id: "a", copies: 2 }]), models);
+    const one = mirror(two, ["a#1"], 0, models, bed);
+    expect(one.copies.map((c) => c.scale[0])).toEqual([-1, 1]);
+    expect(cloneCopies(one, [{ of: "a#1", n: 3 }], models, bed).copies[2]!.scale[0]).toBe(-1);
   });
 });

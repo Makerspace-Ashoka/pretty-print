@@ -54,7 +54,10 @@ export function ScaleHandles({
   const get = useThree((s) => s.get);
   const invalidate = useThree((s) => s.invalidate);
   const [over, setOver] = useState<Kind | null>(null);
-  const start = placed.pose.scale ?? ([1, 1, 1] as Vec3);
+  // Sizes are worked out without the minus a mirrored model has; it goes back on what is drawn and handed over.
+  const own = placed.pose.scale ?? ([1, 1, 1] as Vec3);
+  const start = own.map(Math.abs) as Vec3;
+  const signed = (s: Vec3) => s.map((k, i) => (own[i]! < 0 ? -k : k)) as Vec3;
   const [live, setLive] = useState<Vec3 | null>(null);
   const scale = live ?? start;
   const raw = placed.model.bounds.size;
@@ -119,7 +122,7 @@ export function ScaleHandles({
     if (length < 0.4) along = [(along[0] / length) * 0.4, (along[1] / length) * 0.4];
     pull.current = { kind, from: [event.nativeEvent.clientX, event.nativeEvent.clientY], along, reach: Math.max(reach, 0.5), start, now: start };
     get().gl.domElement.style.cursor = "grabbing";
-    onLive(start);
+    onLive(signed(start));
   };
 
   const drag = (event: ThreeEvent<PointerEvent>) => {
@@ -142,9 +145,9 @@ export function ScaleHandles({
       next = p.start.map((k, i) => (i === p.kind ? snap(k * factor) : k)) as Vec3;
     }
     p.now = next;
-    pivot.current.scale.set(...next);
+    pivot.current.scale.set(...signed(next));
     setLive(next);
-    onLive(next);
+    onLive(signed(next));
   };
 
   const release = (event: ThreeEvent<PointerEvent>) => {
@@ -156,8 +159,8 @@ export function ScaleHandles({
     get().gl.domElement.style.cursor = "";
     setLive(null);
     onLive(null);
-    if (p.now.some((k, i) => Math.abs(k - p.start[i]!) > 1e-6)) onScaled(p.now);
-    else pivot.current?.scale.set(...p.start);
+    if (p.now.some((k, i) => Math.abs(k - p.start[i]!) > 1e-6)) onScaled(signed(p.now));
+    else pivot.current?.scale.set(...signed(p.start));
     invalidate();
   };
 

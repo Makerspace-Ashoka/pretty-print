@@ -1,6 +1,6 @@
 import { autoArrange, boundsProblem } from "@shared/geometry/arrange";
 import { ensureBvh } from "@shared/geometry/bvh";
-import { UNIT_SCALE, matrixOf, placeModel, quatFrom, rotatedBoundsCached, type PlacedTransform } from "@shared/geometry/placement";
+import { UNIT_SCALE, matrixOf, mirrored, placeModel, quatFrom, rotatedBoundsCached, type PlacedTransform } from "@shared/geometry/placement";
 import type { PlateRect, PrinterBed } from "@shared/geometry/printers";
 import type { LoadedModel, Quat, Vec2, Vec3 } from "@shared/geometry/types";
 import { EMPTY_PAINT } from "@shared/geometry/paint";
@@ -25,7 +25,7 @@ export type Pose = { rotation: Quat; scale: Vec3; paint: PartPaint; slot: number
 /**
  * One physical copy on the bed. `n` is its copy number within the part (for
  * "copy 3"). `at` is the middle of its footprint, or null until a spot is
- * found. `scale` stretches it along its own axes (1 is as the file has it).
+ * found. `scale` stretches it along its own axes (1 is as the file has it, a minus on x is mirrored).
  * `from` is a matrix the server sent, turned into a turn, a size and a spot
  * once the model has loaded. `slot` is the filament slot it prints in, when not
  * its part's; `own` the settings it changes from the plate's.
@@ -319,6 +319,11 @@ function changeCopies<T>(layout: Layout, changes: Readonly<Record<string, T>>, a
 /** Make some copies bigger or smaller (copy id → scale), keeping their spots where they can, as `turn` does. */
 export function rescale(layout: Layout, scales: Readonly<Record<string, Vec3>>, models: Models, bed: PrinterBed): Layout {
   return changeCopies(layout, scales, (c, scale) => ({ ...c, scale }), models, bed);
+}
+
+/** Mirror some copies across a plate axis (0 left to right, 1 front to back, 2 top to bottom), each where it stands. */
+export function mirror(layout: Layout, ids: readonly string[], axis: 0 | 1 | 2, models: Models, bed: PrinterBed): Layout {
+  return changeCopies(layout, Object.fromEntries(ids.map((id) => [id, axis])), (c, across) => ({ ...c, ...mirrored(c.rotation, c.scale, across) }), models, bed);
 }
 
 /**

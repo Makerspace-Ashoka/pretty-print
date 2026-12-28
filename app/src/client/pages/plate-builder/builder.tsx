@@ -101,7 +101,7 @@ import {
 import { cloneNumber, isExtra, orderCopies, waitingNumbers } from "./copies";
 import { useHistory } from "./use-history";
 import { bedMenu, keyWords, objectMenu } from "./menus";
-import { TROUBLE_WORD, addCopies, arranged, cloneCopies, copyId, fromMatrix, misfits, mixedParts, moveTo, offBed, partsOn, patchOwn, patchPaint, placeAll, plainLayout, refit, removeCopies, renumberLayout, rescale, roomiest, setSlot, settle, slotOf, slotsOn, splitLayout, startLayout, tidy, troubles, turn, whyNot, type Layout, type Models, type Placed, type StartPart } from "./layout";
+import { TROUBLE_WORD, addCopies, arranged, cloneCopies, copyId, fromMatrix, mirror, misfits, mixedParts, moveTo, offBed, partsOn, patchOwn, patchPaint, placeAll, plainLayout, refit, removeCopies, renumberLayout, rescale, roomiest, setSlot, settle, slotOf, slotsOn, splitLayout, startLayout, tidy, troubles, turn, whyNot, type Layout, type Models, type Placed, type StartPart } from "./layout";
 import { ObjectList, rowGhosts, type ObjectRow } from "./objects";
 import { Panel, type BoxSpool } from "./panel";
 import { Picker, type Offer, type Pick } from "./picker";
@@ -1895,6 +1895,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
                 onMove={(id, at: Vec2, nudged) => change(tab, (l) => moveTo(l, id, at), nudged ? `nudge ${id}` : undefined)}
                 onTurn={(id, rotation: Quat) => change(tab, (l) => turn(l, { [id]: rotation }, models, bed))}
                 onScale={(id, scale: Vec3) => change(tab, (l) => rescale(l, { [id]: scale }, models, bed))}
+                onMirror={(id, axis) => change(tab, (l) => mirror(l, [id], axis, models, bed))}
                 onColour={(partId, colour: ColourPaint) => change(tab, (l) => patchPaint(l, partId, { colour }))}
                 onPaint={(partId, paint: SupportPaint) => {
                   change(tab, (l) => patchPaint(l, partId, paint));

@@ -290,7 +290,7 @@ describe("the plate builder's menus", () => {
     const onTool = vi.fn();
     const onClone = vi.fn();
     const items = objectMenu(1, { ...act, tools: true, keys, onTool, onClone });
-    expect(labels(tidyMenu(items))).toEqual(["Lay on a face", "Rotate", "Scale", "Paint supports", "Paint colour", "—", "Clone", "Remove"]);
+    expect(labels(tidyMenu(items))).toEqual(["Lay on a face", "Rotate", "Scale", "Mirror", "Paint supports", "Paint colour", "—", "Clone", "Remove"]);
     (find(items, "Lay on a face") as { onSelect: () => void }).onSelect();
     expect(onTool).toHaveBeenCalledWith("flat");
     (find(items, "Clone") as { onSelect: () => void }).onSelect();

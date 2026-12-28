@@ -7,7 +7,7 @@ import type { IconName } from "@client/ui/pixel/icons";
  */
 
 /** The tools you pick and then use on the bed. */
-export type Tool = "flat" | "turn" | "scale" | "paint" | "colour";
+export type Tool = "flat" | "turn" | "scale" | "mirror" | "paint" | "colour";
 
 export type ToolInfo = { tool: Tool; label: string; icon: IconName; shortcut: string; /** What it does, for the tooltip. */ hint: string };
 
@@ -15,6 +15,7 @@ export const TOOLS: ToolInfo[] = [
   { tool: "flat", label: "Lay on a face", icon: "layflat", shortcut: "L", hint: "Pick the side that should face down" },
   { tool: "turn", label: "Rotate", icon: "rotate", shortcut: "R", hint: "Pull a ring or type the angles" },
   { tool: "scale", label: "Scale", icon: "scale", shortcut: "S", hint: "Make it bigger or smaller" },
+  { tool: "mirror", label: "Mirror", icon: "mirror", shortcut: "M", hint: "Flip it left to right, front to back or top to bottom" },
   { tool: "paint", label: "Paint supports", icon: "brush", shortcut: "P", hint: "Paint where supports go, or keep them off" },
   { tool: "colour", label: "Paint colour", icon: "palette", shortcut: "K", hint: "Paint it in the colours loaded on the printer" },
 ];

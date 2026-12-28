@@ -11,7 +11,7 @@ import { regionAt, type FlatRegion } from "@shared/geometry/coplanar";
 import { PAINT_BLOCK, PAINT_ENFORCE, PAINT_NONE, colourToMask, colourValue, fillRegion, maskToColour, maskToPaint, paintFill, paintSphere, paintToMask, paintedPositions, paintedSlots, type PaintShape, type SupportPaint } from "@shared/geometry/paint";
 import { maskedTriangles } from "@client/three/ink";
 import type { ColourPaint } from "@shared/api";
-import { IDENTITY_QUAT, eulerDegToQuat, layFlatRotation, placeModel, quatToEulerDeg, rotateBy } from "@shared/geometry/placement";
+import { IDENTITY_QUAT, eulerDegToQuat, isMirrored, layFlatRotation, placeModel, quatToEulerDeg, rotateBy } from "@shared/geometry/placement";
 import type { PrinterBed } from "@shared/geometry/printers";
 import { plateReach } from "@shared/geometry/reach";
 import type { Quat, Vec2, Vec3 } from "@shared/geometry/types";
@@ -81,6 +81,8 @@ type Props = {
   onTurn: (copyId: string, rotation: Quat) => void;
   /** Make one copy bigger or smaller, along its own axes. */
   onScale: (copyId: string, scale: Vec3) => void;
+  /** Mirror one copy across a plate axis: 0 left to right, 1 front to back, 2 top to bottom. */
+  onMirror: (copyId: string, axis: 0 | 1 | 2) => void;
   /** Supports painted on a part (for all its copies). Only needed where the paint tools are offered. */
   onPaint?: (partId: string, paint: SupportPaint) => void;
   /** Colour painted on a part (for all its copies). */
@@ -98,7 +100,7 @@ export function hotZonesOf(reach: readonly number[] | null, bed: Pick<PrinterBed
 }
 
 /** The bed with everything on it. Hold an object and drag it; click one for more. */
-export function Stage({ bed, placed, trouble, advice, colour, stops = null, slotColours = [], slotStops = [], brush: colourBrush, nameOf, selected, onPick, tool, onTool, onMove, onTurn, onScale, onPaint, onColour, menuFor, tower, compact = false }: Props) {
+export function Stage({ bed, placed, trouble, advice, colour, stops = null, slotColours = [], slotStops = [], brush: colourBrush, nameOf, selected, onPick, tool, onTool, onMove, onTurn, onScale, onMirror, onPaint, onColour, menuFor, tower, compact = false }: Props) {
   // The tools work on one object at a time: the only one picked.
   const chosen = selected.size === 1 ? (placed.find((p) => selected.has(p.copy.id)) ?? null) : null;
   // Painting supports or colour: only that object, on its own, with nothing else to touch.
@@ -321,6 +323,8 @@ export function Stage({ bed, placed, trouble, advice, colour, stops = null, slot
       {tool === "scale" && chosen && (
         <ScalePanel compact={compact} placed={chosen} live={liveScale} bed={bed} even={even} onEven={setEven} onScale={(scale) => onScale(chosen.copy.id, scale)} onDone={() => onTool(null)} />
       )}
+
+      {tool === "mirror" && chosen && <MirrorPanel on={isMirrored(chosen.pose.scale)} onMirror={(axis) => onMirror(chosen.copy.id, axis)} onDone={() => onTool(null)} />}
 
       {isPaintTool(tool) && (
         <PaintPanel
@@ -649,6 +653,43 @@ function TurnPanel({ rotation, pulled, onTurn, onDone, compact }: { rotation: Qu
   );
 }
 
+const MIRRORS = [
+  { axis: 0, label: "Left to right", word: "Horizontal" },
+  { axis: 1, label: "Front to back", word: "" },
+  { axis: 2, label: "Top to bottom", word: "Vertical" },
+] as const;
+
+/** Mirror, in the bed's corner: flip it one way or another, as it stands on the bed. The same button again flips it back. */
+function MirrorPanel({ on, onMirror, onDone }: { on: boolean; onMirror: (axis: 0 | 1 | 2) => void; onDone: () => void }) {
+  return (
+    <div className={CORNER}>
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-[0.86rem] font-semibold">Mirror</p>
+        <p aria-live="polite" className="text-[0.8rem] text-quiet">
+          {on ? "Mirrored" : ""}
+        </p>
+      </div>
+      <div className="flex flex-col gap-1 max-sm:grid max-sm:grid-cols-3">
+        {MIRRORS.map((m) => (
+          <button
+            key={m.axis}
+            type="button"
+            onClick={() => onMirror(m.axis)}
+            className="flex min-h-9 items-center gap-2 rounded-[9px_4px_8px_5px/5px_8px_4px_9px] px-2 py-1 text-left text-[0.82rem] font-semibold shadow-[inset_0_0_0_1.5px_var(--color-rule)] transition-colors hover:bg-text/[0.06] active:bg-text/[0.1]"
+          >
+            <Dab colour={AXES[m.axis].colour} size={9} />
+            <span className="flex-1">{m.label}</span>
+            {m.word && <span className="text-[0.76rem] font-normal text-quiet max-sm:hidden">{m.word}</span>}
+          </button>
+        ))}
+      </div>
+      <Button size="s" onClick={onDone}>
+        Done
+      </Button>
+    </div>
+  );
+}
+
 /** Scale, as a fraction: 1% to 1000%. */
 const SCALE = { min: 0.01, max: 10 };
 const fitScale = (k: number) => Math.min(SCALE.max, Math.max(SCALE.min, Math.round(k * 10000) / 10000));
@@ -679,13 +720,16 @@ function ScalePanel({
   onDone: () => void;
   compact: boolean;
 }) {
-  const scale = live ?? placed.pose.scale ?? ([1, 1, 1] as Vec3);
+  // Shown without the minus a mirrored object has; it stays mirrored whatever size it gets.
+  const own = live ?? placed.pose.scale ?? ([1, 1, 1] as Vec3);
+  const scale = own.map(Math.abs) as Vec3;
+  const give = (next: Vec3) => onScale(next.map((k, i) => (own[i]! < 0 ? -k : k)) as Vec3);
   const raw = placed.model.bounds.size;
   const sizes = raw.map((n, i) => n * scale[i]!) as Vec3;
   const onBed = placed.transform.world.size;
   /** Everything times `by`, proportions kept. */
-  const times = (by: number) => onScale(scale.map((k) => fitScale(k * by)) as Vec3);
-  const axis = (i: number, k: number) => onScale(scale.map((v, j) => (j === i ? fitScale(k) : v)) as Vec3);
+  const times = (by: number) => give(scale.map((k) => fitScale(k * by)) as Vec3);
+  const axis = (i: number, k: number) => give(scale.map((v, j) => (j === i ? fitScale(k) : v)) as Vec3);
   // The biggest it can be, as it is shaped now, and still stand on the bed (1 mm spare each way).
   const fit = Math.min((bed.width - 2) / onBed[0], (bed.depth - 2) / onBed[1], (bed.height - 1) / onBed[2]);
   const same = (k: number) => scale.every((v) => Math.abs(v - k) < 1e-4);
@@ -738,7 +782,7 @@ function ScalePanel({
 
       <Chips cols={4}>
         {[0.5, 1, 2].map((k) => (
-          <Chip key={k} disabled={same(k)} onClick={() => onScale([k, k, k])} title={k === 1 ? "Back to the size the file has" : `${k * 100}% of the file's size, every side`}>
+          <Chip key={k} disabled={same(k)} onClick={() => give([k, k, k])} title={k === 1 ? "Back to the size the file has" : `${k * 100}% of the file's size, every side`}>
             {k * 100}%
           </Chip>
         ))}
@@ -915,7 +959,7 @@ function PartCopies({
     const eye = shape === "circle" ? body.worldToLocal(get().camera.position.clone()).toArray() : null;
     // The brush is in mm on the bed; the model's own units are stretched by its scale.
     const [kx, ky, kz] = item.pose.scale ?? [1, 1, 1];
-    if (paintSphere(geometry, target, value, triangle, at.toArray(), (radius * 3) / (kx + ky + kz), eye)) setStrokes((n) => n + 1);
+    if (paintSphere(geometry, target, value, triangle, at.toArray(), (radius * 3) / (Math.abs(kx) + Math.abs(ky) + Math.abs(kz)), eye)) setStrokes((n) => n + 1);
   };
 
   /* ----- fill: the face under the pointer lights up ----- */
