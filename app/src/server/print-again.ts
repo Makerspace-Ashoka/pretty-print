@@ -2,7 +2,7 @@ import fs from "node:fs";
 
 import { asc, eq, inArray } from "drizzle-orm";
 
-import { jobParts, jobs, plates } from "@server/db/schema";
+import { jobParts, jobs, plates, type PlateProgress } from "@server/db/schema";
 import { announce } from "@server/events";
 import { HttpError } from "@server/http";
 import { partCode } from "@server/ids";
@@ -128,12 +128,16 @@ function copySlice(plate: PlateRow, code: string, copied: string[]): Slice | nul
   return { outputPath, thumbPath: picture(plate.thumbPath, `plate-${code}`), printPicturePath: pair ? large : null, printPictureSmallPath: pair ? small : null };
 }
 
+/** A print of the same file already running, started on the printer itself: the new plate is that print. */
+export type AlreadyPrinting = { printerId: string; taskName: string; sentAt: Date; progress: PlateProgress };
+
 /**
- * Make the new plate from a printed one. Answers its id, what was left out,
+ * Make the new plate from a printed one. With `running` it is on the printer already, so it is never sliced
+ * again, whatever was left out. Answers its id, what was left out,
  * and whether it is being sliced again. 409 when it is not printed, or when
  * nothing on it may be printed again.
  */
-export async function printAgain(plate: PlateRow, adminId: string): Promise<{ id: string; left: LeftOut[]; resliced: boolean }> {
+export async function printAgain(plate: PlateRow, adminId: string, running?: AlreadyPrinting): Promise<{ id: string; left: LeftOut[]; resliced: boolean }> {
   if (plate.status !== "printed") throw new HttpError(409, "Only a printed plate can be printed again.");
   const ids = [...new Set(plate.items.map((i) => i.part.id))].sort();
   if (ids.length === 0) throw new HttpError(409, nothingLeft([]));
@@ -169,9 +173,10 @@ export async function printAgain(plate: PlateRow, adminId: string): Promise<{ id
 
       const [name] = await namesFor(tx, [plate.name]);
       const row = await insertPlate(tx, {
-        status: "slicing",
+        status: running ? "printing" : "slicing",
+        ...(running ? { taskName: running.taskName, sentAt: running.sentAt, sentRevision: 1, progress: running.progress } : {}),
         name: name!,
-        printerId: plate.printerId,
+        printerId: running?.printerId ?? plate.printerId,
         createdBy: adminId,
         processPreset: plate.processPreset,
         filamentPreset: plate.filamentPreset,
@@ -190,12 +195,12 @@ export async function printAgain(plate: PlateRow, adminId: string): Promise<{ id
       await writeContents(tx, row.id, kept);
 
       // Everything came along: the same plate, so the same slice.
-      const slice = left.length === 0 ? copySlice(plate, row.code, copied) : null;
+      const slice = left.length === 0 || running ? copySlice(plate, row.code, copied) : null;
       if (slice) {
         await tx
           .update(plates)
           .set({
-            status: "ready",
+            status: running ? "printing" : "ready",
             ...slice,
             outputBytes: plate.outputBytes,
             grams: plate.grams,
@@ -207,7 +212,7 @@ export async function printAgain(plate: PlateRow, adminId: string): Promise<{ id
           })
           .where(eq(plates.id, row.id));
       }
-      return { id: row.id, left, resliced: !slice };
+      return { id: row.id, left, resliced: !slice && !running };
     });
     if (made.resliced) void runSlice(made.id);
     announce("plates", "jobs", "queue");

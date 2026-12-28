@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import { db } from "@server/db";
 import { plateObjects, plates, printRuns, type Plate } from "@server/db/schema";
@@ -135,7 +135,7 @@ export async function lastOutsideRuns(printerIds?: string[]): Promise<Map<string
   const rows = await db
     .selectDistinctOn([printRuns.printerId])
     .from(printRuns)
-    .where(and(printerIds ? inArray(printRuns.printerId, printerIds) : undefined, or(eq(printRuns.source, "printer"), sql`${printRuns.reported} ? 'calibrationId'`), isNotNull(printRuns.endedAt)))
+    .where(and(printerIds ? inArray(printRuns.printerId, printerIds) : undefined, or(and(eq(printRuns.source, "printer"), isNull(printRuns.plateId)), sql`${printRuns.reported} ? 'calibrationId'`), isNotNull(printRuns.endedAt)))
     .orderBy(printRuns.printerId, desc(printRuns.startedAt));
   return new Map(
     rows.map((r) => [

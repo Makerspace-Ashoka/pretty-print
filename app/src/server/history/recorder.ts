@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, lte, sql, type SQL } from "d
 import fs from "node:fs";
 
 import { db } from "@server/db";
-import { calibrations, plates, printRuns, printerProfiles, printers, profileColours, type PrintRun } from "@server/db/schema";
+import { calibrations, plates, printRuns, printerProfiles, printers, profileColours, type Plate, type PrintRun } from "@server/db/schema";
 import { announce } from "@server/events";
 import { dataPath } from "@server/storage";
 import { getLink, onPrinterState } from "@server/links/monitor";
@@ -15,7 +15,8 @@ import { alertsOf, type PrinterState } from "@shared/printer-state";
 
 import { keepPicture, snapBed, withoutPlate } from "./pictures";
 import { bambuSliceInfo, slicedGrams, withLoadedFilament, gramsFromHistory, parseBgcodeHead, parseGcodeTail, parseMoonrakerMetadata, parsePrusaJob, prusaDownloadPath, type RunDetails } from "./details";
-import { RUNNING_STATES, decide, filamentsFromState, pickPlate, type OpenRun, type RunAction, type RunProgress } from "./runs";
+import { markPrinting, plateFor, sentFromHere } from "./plate-of";
+import { RUNNING_STATES, decide, filamentsFromState, type OpenRun, type RunAction, type RunProgress } from "./runs";
 
 /**
  * Writes the print history: follows every printer's reports (the same stream
@@ -38,6 +39,10 @@ const lastWrite = new Map<string, number>();
  */
 type Fed = { runId: string; keys: Set<string>; filaments: RunFilament[]; mapped: string | null };
 const fed = new Map<string, Fed>();
+
+/** Runs left open by an earlier start that were never matched to a plate started on the printer: done on its next report. */
+const unmatched = new Map<string, PrintRun>();
+const toMatch = (printerId: string, state: PrinterState) => unmatched.has(printerId) && RUNNING_STATES.has(state.gcodeState ?? "") && Boolean(state.subtask);
 
 /** The problems already noted on each printer's open run, by their words. */
 const noted = new Map<string, { runId: string; words: Set<string> }>();
@@ -107,7 +112,10 @@ export async function startRecorder() {
     const stale: string[] = [];
     for (const row of rows) {
       if (open.has(row.printerId)) stale.push(row.id);
-      else open.set(row.printerId, toOpen(row));
+      else {
+        open.set(row.printerId, toOpen(row));
+        if (!row.reported.plateChecked && !row.reported.calibrationId) unmatched.set(row.printerId, row);
+      }
     }
     for (const row of rows) {
       if (open.get(row.printerId)?.id !== row.id || !Array.isArray(row.reported.alerts)) continue;
@@ -145,13 +153,14 @@ export async function startRecorder() {
     if (state.connection !== "online" || !state.gcodeState) return;
     const seen = fed.get(printerId);
     const newTray = seen !== undefined && trayChange(seen, state) !== null;
-    if (!newTray && newAlerts(printerId, state).length === 0 && decide(open.get(printerId) ?? null, state).length === 0) return;
+    if (!newTray && !toMatch(printerId, state) && newAlerts(printerId, state).length === 0 && decide(open.get(printerId) ?? null, state).length === 0) return;
     const next = (queue.get(printerId) ?? Promise.resolve()).then(() => handle(printerId, state)).catch((error) => console.error(`[history] printer ${printerId}:`, error));
     queue.set(printerId, next);
   });
 }
 
 async function handle(printerId: string, state: PrinterState) {
+  if (toMatch(printerId, state)) await matchOpenRun(printerId, state);
   await noteTray(printerId, state);
   const actions = decide(open.get(printerId) ?? null, state);
   // A problem reported as the print ends (a failure) belongs to the run it ended.
@@ -192,10 +201,34 @@ async function noteAlerts(printerId: string, state: PrinterState) {
 
 const progressSet = (p: RunProgress) => ({ status: p.status, percent: p.percent, layer: p.layer, totalLayers: p.totalLayers, remainingMinutes: p.remainingMinutes });
 
+const progressOnly = ({ percent, layer, totalLayers, remainingMinutes }: RunProgress) => ({ percent, layer, totalLayers, remainingMinutes });
+const plateFilament = (plate: Pick<Plate, "material" | "colourHex" | "grams">): RunFilament[] => [{ type: plate.material, colourHex: plate.colourHex.toLowerCase(), grams: plate.grams }];
+
+/** Once per run open from before plates started on the printer were matched: what openRun does for a new one. */
+async function matchOpenRun(printerId: string, state: PrinterState) {
+  const run = unmatched.get(printerId)!;
+  unmatched.delete(printerId);
+  const subtask = state.subtask!;
+  if (open.get(printerId)?.id !== run.id || open.get(printerId)?.subtask !== subtask) return;
+  let plate = await plateFor(printerId, subtask);
+  const set: Partial<typeof printRuns.$inferInsert> = {};
+  if (plate && !(await sentFromHere(plate, printerId, subtask, run.startedAt))) {
+    // Ended or marked by hand since this print started: that word stands.
+    if (!plate.finishedAt || plate.finishedAt < run.startedAt) plate = (await markPrinting(plate.id, printerId, subtask, run.startedAt, { percent: state.percent, layer: state.layer, totalLayers: state.totalLayers, remainingMinutes: state.remainingMinutes })) ?? plate;
+    Object.assign(set, { plateId: plate.id, source: "printer", sentBy: null, name: plate.name, filaments: plateFilament(plate), gramsEstimated: plate.grams });
+    fed.delete(printerId);
+  }
+  await db.update(printRuns).set({ ...set, reported: sql`${printRuns.reported} || '{"plateChecked":true}'::jsonb` }).where(eq(printRuns.id, run.id));
+  announce("history", "printers");
+}
+
 async function openRun(printerId: string, state: PrinterState, action: Extract<RunAction, { kind: "open" }>) {
   const subtask = action.subtask;
-  const candidates = await db.select().from(plates).where(and(eq(plates.printerId, printerId), eq(plates.taskName, subtask)));
-  const plate = pickPlate(candidates, subtask);
+  const startedAt = new Date();
+  let plate = await plateFor(printerId, subtask);
+  // Our plate, but started on the printer: it is printing all the same, and nobody here sent it.
+  const fromHere = plate ? await sentFromHere(plate, printerId, subtask, startedAt) : false;
+  if (plate && !fromHere) plate = (await markPrinting(plate.id, printerId, subtask, startedAt, progressOnly(action.progress))) ?? plate;
   // No plate: a calibration print sent from here is still the portal's, and says who sent it.
   const calibration = plate ? null : await calibrationFor(printerId, subtask);
   const kind = getLink(printerId)?.kind;
@@ -204,7 +237,7 @@ async function openRun(printerId: string, state: PrinterState, action: Extract<R
   const tray = !plate && !calibration && kind === "bambu" && !mapped && state.gcodeState === "RUNNING" ? feeding(state) : null;
   // Sent from here, the plate or calibration says the filament (a PrusaLink printer never does).
   const filaments: RunFilament[] = plate
-    ? [{ type: plate.material, colourHex: plate.colourHex.toLowerCase(), grams: plate.grams }]
+    ? plateFilament(plate)
     : calibration
       ? [calibration.filament]
       : kind === "bambu"
@@ -215,14 +248,15 @@ async function openRun(printerId: string, state: PrinterState, action: Extract<R
     .values({
       printerId,
       plateId: plate?.id ?? null,
-      source: plate || calibration ? "portal" : "printer",
-      sentBy: plate?.sentBy ?? calibration?.createdBy ?? null,
+      source: fromHere || calibration ? "portal" : "printer",
+      sentBy: (fromHere ? plate?.sentBy : calibration?.createdBy) ?? null,
       name: plate?.name ?? subtask,
       file: subtask,
       ...progressSet(action.progress),
       filaments,
       gramsEstimated: plate?.grams ?? calibration?.filament.grams ?? null,
-      reported: calibration ? { subtask, calibrationId: calibration.id } : { subtask },
+      reported: calibration ? { subtask, calibrationId: calibration.id } : { subtask, plateChecked: true },
+      startedAt,
     })
     .returning();
   open.set(printerId, { id: row!.id, subtask, ...action.progress });

@@ -113,13 +113,13 @@ export function pictureOf(run: PrintRun): Promise<string | null> {
 }
 
 /**
- * A run no plate describes: started on the printer, or a calibration print sent from here. Its file is the
+ * A run no plate describes: another file started on the printer, or a calibration print sent from here. Its file is the
  * only word on what it printed, and the printer the only source of its picture.
  */
-export const withoutPlate = (run: Pick<PrintRun, "source" | "reported">) => run.source === "printer" || typeof run.reported.calibrationId === "string";
+export const withoutPlate = (run: Pick<PrintRun, "source" | "plateId" | "reported">) => (run.source === "printer" && !run.plateId) || typeof run.reported.calibrationId === "string";
 
 /** Does this run have, or can it get, a picture: so the page asks for it at all. */
-export const mayHavePicture = (run: Pick<PrintRun, "source" | "reported">) =>
+export const mayHavePicture = (run: Pick<PrintRun, "source" | "plateId" | "reported">) =>
   typeof run.reported.picture === "string" || (withoutPlate(run) && !run.reported.pictureMissing);
 
 /**

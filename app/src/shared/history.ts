@@ -35,13 +35,13 @@ export type RunAlert = { code: string; words: string; at: string };
 export type RunView = {
   id: string;
   source: RunSource;
-  /** The plate's name for portal runs; the file name the printer reports for the others. */
+  /** The plate's name; the file name the printer reports for prints of no plate of ours. */
   name: string;
-  /** Portal runs: the plate code, to link to /plates/:code. */
+  /** The plate it is, to link to /plates/:code: sent from here, or our file started on the printer. */
   plateCode: string | null;
   /** The file on the printer, when it says. */
   file: string | null;
-  /** Owners of the parts on the plate (portal runs); empty for outside runs. */
+  /** Owners of the parts on the plate; empty when it is no plate of ours. */
   /** `id` seeds their creature, as everywhere else in the app. */
   people: Person[];
   /** Portal runs: who sent the plate to the printer, when it is known. */

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { PrinterState } from "@shared/printer-state";
 
 process.env.DATABASE_URL ??= "postgres://unused@localhost/unused";
-const { decide, filamentsFromState, pickPlate } = await import("../src/server/history/runs");
+const { decide, filamentsFromState, pickPlate, plateCodeIn } = await import("../src/server/history/runs");
 type OpenRun = import("../src/server/history/runs").OpenRun;
 const { parseMoonrakerMetadata, gramsFromHistory, parsePrusaJob, parseSliceInfo } = await import("../src/server/history/details");
 
@@ -117,5 +117,12 @@ describe("what the printers' files say", () => {
     const xml = `<config><plate><filament id="1" type="PLA" color="#FFFFFF" used_m="1.2" used_g="3.5" /><filament id="2" type="PETG" color="#000000" used_g="1.5"/></plate></config>`;
     expect(parseSliceInfo(xml)).toMatchObject({ gramsEstimated: 5, filaments: [{ type: "PLA", colourHex: "#ffffff", grams: 3.5 }, { type: "PETG" }] });
     expect(parseSliceInfo("<config/>")).toBeNull();
+  });
+});
+
+describe("the plate a file is named after", () => {
+  it("reads the code of a sent or downloaded file, and nothing else", () => {
+    for (const name of ["P-2K6DQ", "p-2k6dq", "P-2K6DQ-Ava", "P-2K6DQ-Ava (1)", "P-2K6DQ.gcode", "/usb/P-2K6DQ-otto.gcode"]) expect(plateCodeIn(name)).toBe("P-2K6DQ");
+    for (const name of ["benchy", "P-2K6DQX", "P-2K6D", "P-CLAMP", "my P-2K6DQ", "J-2K6DQ", "Calibration · Flow"]) expect(plateCodeIn(name)).toBeNull();
   });
 });

@@ -1,4 +1,5 @@
 import { printErrorAlert } from "@server/bambu/errors";
+import { isCode } from "@server/ids";
 import { endedOf } from "@server/printer-jobs";
 import type { RunFilament, RunStatus } from "@shared/history";
 import type { PrinterState } from "@shared/printer-state";
@@ -124,6 +125,13 @@ export function filamentsFromState(kind: "bambu" | "moonraker" | "prusalink" | u
     return (now ? [now] : loaded).map((t) => entry(t.type, t.colour));
   }
   return [];
+}
+
+/** The plate code a file is named after ("P-7K3QX", or "P-7K3QX-Ava" as downloaded), or null when it is not one of ours. */
+export function plateCodeIn(subtask: string): string | null {
+  const file = subtask.trim().split("/").pop()!;
+  const code = /^P-[0-9A-Z]{5}(?![0-9A-Z])/i.exec(file)?.[0].toUpperCase();
+  return code && isCode("plate", code) ? code : null;
 }
 
 /** The newest plate wins when two share a task name. */

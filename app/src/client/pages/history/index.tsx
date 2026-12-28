@@ -85,7 +85,7 @@ export default function History() {
   };
 
   const openRun = (run: RunView) => {
-    if (run.source === "portal" && run.plateCode) navigate(`/plates/${encodeURIComponent(run.plateCode)}`);
+    if (run.plateCode) navigate(`/plates/${encodeURIComponent(run.plateCode)}`);
     else set({ run: run.id }, { replace: true });
   };
 
