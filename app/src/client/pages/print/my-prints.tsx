@@ -11,11 +11,14 @@ import { JobCard } from "./job-card";
 import { CancelDialog, JobDrawer } from "./job-drawer";
 import { useDrawPart } from "./pictures";
 
-/** The right column: all your prints in one list, newest first; each card's tag says where it is. */
+/** How many prints show at first, and how many more each press of Load more adds. */
+const AT_A_TIME = 10;
+
+/** The right column: your prints in one list, newest first; each card's tag says where it is. */
 export function MyPrints({ fresh }: { fresh: string | null }) {
   const [pages, setPages] = useState(1);
   const [open, setOpen] = useState<JobView | null>(null);
-  const first = useJobs({ scope: "mine" });
+  const first = useJobs({ scope: "mine", size: AT_A_TIME });
 
   // Cancel from a card's right-click menu: the drawer's "Cancel this print?".
   const [cancelling, setCancelling] = useState<JobView | null>(null);
@@ -86,7 +89,7 @@ export function MyPrints({ fresh }: { fresh: string | null }) {
           {more && (
             <div className="mt-4 flex justify-center">
               <Button size="s" icon="down" onClick={() => setPages((n) => n + 1)}>
-                Show older prints
+                Load more
               </Button>
             </div>
           )}
@@ -113,7 +116,7 @@ function Shelved({ jobs, fresh, onOpen, onCancel }: { jobs: JobView[]; fresh: st
 
 /** Older pages, for people with more than one page of prints. */
 function MorePage({ page, ...rest }: { page: number; fresh: string | null; onOpen: (job: JobView) => void; onCancel: (job: JobView) => void }) {
-  const query = useJobs({ scope: "mine", page });
+  const query = useJobs({ scope: "mine", size: AT_A_TIME, page });
   if (query.isPending)
     return (
       <li className="list-none">

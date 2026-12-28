@@ -14,6 +14,7 @@ import { ACTIVE, inShow, plateMatches } from "../plates/filter";
 import { PlateCard, PlateCardSkeleton } from "../plates/plate-card";
 import { Composer } from "../print/composer";
 import { MyPrints } from "../print/my-prints";
+import { Stay } from "../print/stay";
 
 type Show = "active" | "done" | "all";
 
@@ -45,7 +46,9 @@ export default function SlicerPage() {
     <Page title="Slicer" lead="Build a plate from your files and print it, or add them to the queue for an admin to check." scene="plates">
       <div className="flex flex-col gap-10">
         <div className="grid items-start gap-x-8 gap-y-10 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <Composer slicer onSent={sent} />
+          <Stay>
+            <Composer slicer onSent={sent} />
+          </Stay>
           <MyPrints fresh={fresh} />
         </div>
         <MyPlates />

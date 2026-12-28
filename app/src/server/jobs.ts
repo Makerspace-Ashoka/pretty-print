@@ -297,7 +297,8 @@ export async function listJobs(query: JobQuery, who: User): Promise<JobPage> {
   if (filter === "printable") views.sort((a, b) => Number(hasWaiting(b, query)) - Number(hasWaiting(a, query)));
 
   const page = Math.max(1, Math.floor(query.page ?? 1));
-  return { items: views.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), total: views.length, page, pageSize: PAGE_SIZE, counts };
+  const size = Math.min(PAGE_SIZE, Math.max(1, Math.floor(query.size ?? PAGE_SIZE)));
+  return { items: views.slice((page - 1) * size, page * size), total: views.length, page, pageSize: size, counts };
 }
 
 /** One job, if this person may see it: their own, or any for an admin. */

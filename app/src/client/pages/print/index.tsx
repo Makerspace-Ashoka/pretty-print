@@ -4,10 +4,12 @@ import { Page } from "@client/ui/shell";
 
 import { Composer } from "./composer";
 import { MyPrints } from "./my-prints";
+import { Stay } from "./stay";
 
 /**
  * Print: send a new print on the left (the wider side, as it holds a 3D
- * view), follow your prints on the right. On phones the two stack, New print first.
+ * view), follow your prints on the right. New print stays put while the prints
+ * scroll. On phones the two stack, New print first.
  */
 export default function PrintPage() {
   // The print just sent, marked in My prints for a little while.
@@ -21,7 +23,9 @@ export default function PrintPage() {
   return (
     <Page title="Print" lead="Send your files to the makerspace printers, then follow them here." scene="print">
       <div className="grid items-start gap-x-8 gap-y-10 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <Composer onSent={(job) => setFresh(job.code)} />
+        <Stay>
+          <Composer onSent={(job) => setFresh(job.code)} />
+        </Stay>
         <MyPrints fresh={fresh} />
       </div>
     </Page>

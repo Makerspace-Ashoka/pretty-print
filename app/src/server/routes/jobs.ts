@@ -10,7 +10,7 @@ import { announce } from "@server/events";
 import { HttpError, body, notFound, signedIn, viewer } from "@server/http";
 import { withCode } from "@server/ids";
 import { warmPieces } from "@server/part-pieces";
-import { findJob, listJobs, toJobView, viewJobByCode, weighPart } from "@server/jobs";
+import { PAGE_SIZE, findJob, listJobs, toJobView, viewJobByCode, weighPart } from "@server/jobs";
 import { inTransaction } from "@server/plates";
 import { MODEL_PATH_RE, STEP_PATH_RE, dataPath, removeStored } from "@server/storage";
 import type { AddPartsInput, JobQuery, JobUpdate, NewJobInput, PartRejection, PartUpdate } from "@shared/api";
@@ -122,6 +122,7 @@ const Query = z.object({
   colour: z.string().max(40).optional(),
   sort: z.enum(["newest", "oldest", "title", "owner", "status"]).optional(),
   page: z.coerce.number().int().min(1).max(10_000).optional(),
+  size: z.coerce.number().int().min(1).max(PAGE_SIZE).optional(),
 }) satisfies z.ZodType<JobQuery, unknown>;
 
 export const jobRoutes = new Hono()

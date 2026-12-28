@@ -176,6 +176,8 @@ export type JobQuery = {
   sort?: JobSort;
   /** From 1. */
   page?: number;
+  /** How many on a page: up to 50, which is also what it is when left out. */
+  size?: number;
 };
 
 export type JobPage = {
