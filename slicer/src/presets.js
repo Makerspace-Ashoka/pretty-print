@@ -125,6 +125,10 @@ export function resolvePreset(name, engine = "bambu", vendor = undefined, seen =
   // Bambu Studio saves user presets without `type` — it knows the kind from
   // the folder. The CLI does not, and refuses a file with no type.
   if (!merged.type && entry.kind) merged.type = entry.kind;
+  // Clumping detection is off unless a profile's own changes turn it on (overrides go over this). With it on,
+  // Bambu Studio adds a prime tower even for one filament, at x 15, where an H2C's right nozzle can't reach:
+  // the whole plate then fails as "G-code in unprintable area".
+  if ("enable_wrapping_detection" in merged) merged.enable_wrapping_detection = "0";
   return merged;
 }
 
