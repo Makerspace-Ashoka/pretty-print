@@ -374,7 +374,7 @@ function Failed({ plate }: { plate: PlateDetail }) {
   return (
     <div className="flex flex-col items-start gap-4">
       <Headline icon="warning" tone="back" title={printFailed ? "The print failed" : "Slicing failed"}>
-        {printFailed ? (plate.printError ?? "Clear the bed, then print it again.") : plainSliceError(plate.error, plate.errorDetail)} Until then, its copies count as waiting.
+        {printFailed ? (plate.printError ?? "Clear the bed, then print it again.") : plainSliceError(plate.error, plate.errorDetail)}
       </Headline>
       <div className="flex flex-wrap gap-3">
         <Button icon="refresh" busy={retry.isPending && "Trying again"} onClick={again}>
