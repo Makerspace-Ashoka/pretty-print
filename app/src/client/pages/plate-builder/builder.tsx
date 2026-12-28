@@ -1808,6 +1808,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
               tool={tool}
               onTool={setTool}
               cloneWhy={picked.size ? cloneWhyOf([...picked]) : null}
+              onMirror={(axis) => change(tab, (l) => mirror(l, [...picked], axis, models, bed))}
               onClone={() => askClone([...picked])}
               onRemove={() => remove([...picked])}
               canUndo={canUndo(tab)}
@@ -1895,7 +1896,6 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
                 onMove={(id, at: Vec2, nudged) => change(tab, (l) => moveTo(l, id, at), nudged ? `nudge ${id}` : undefined)}
                 onTurn={(id, rotation: Quat) => change(tab, (l) => turn(l, { [id]: rotation }, models, bed))}
                 onScale={(id, scale: Vec3) => change(tab, (l) => rescale(l, { [id]: scale }, models, bed))}
-                onMirror={(id, axis) => change(tab, (l) => mirror(l, [id], axis, models, bed))}
                 onColour={(partId, colour: ColourPaint) => change(tab, (l) => patchPaint(l, partId, { colour }))}
                 onPaint={(partId, paint: SupportPaint) => {
                   change(tab, (l) => patchPaint(l, partId, paint));

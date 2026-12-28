@@ -12,6 +12,15 @@ const turn = (deg: number, d: ReactNode) => <g transform={`rotate(${deg} 12 12)`
 const DOWN = <path d="M5 9.5Q9 13 12 16Q15.5 12.5 19 9" />;
 const DOT = (cx: number, cy: number, r = 1.6) => <circle cx={cx} cy={cy} r={r} fill="currentColor" stroke="none" />;
 
+/** Two halves facing each other across a dashed line. */
+const MIRROR = (
+  <>
+    <path d="M12 3.4Q12.2 4.6 12 5.8M12 9.2Q11.8 10.6 12 12M12 15.2Q12.2 16.6 12 18M12 20.6V21" />
+    <path d="M8.8 6.2Q9.1 12 8.8 17.8Q5.8 18.2 2.8 17.7Q5.4 12 8.8 6.2Z" />
+    <path d="M15.2 6.2Q14.9 12 15.2 17.8Q18.2 18.2 21.2 17.7Q18.6 12 15.2 6.2Z" />
+  </>
+);
+
 const DRAWINGS = {
   nozzle: <path d="M7 3.5Q12 3 17 3.5Q17.2 7 17 10Q14.5 12 13.3 15Q12 15.3 10.8 15Q9.5 12 7 10Q6.8 7 7 3.5ZM4 20.3Q8 19 12 20.2Q16 21.3 20 19.8" />,
   upload: <path d="M12 15.5Q12.3 10 11.9 3.8M6.6 8.8Q9.4 6.2 12 3.5Q14.8 6.3 17.4 8.9M4 17.5Q4 19.5 4.5 20.5Q12 21.3 19.5 20.5Q20 19 20 17.3" />,
@@ -189,14 +198,10 @@ const DRAWINGS = {
       <path d="M13 11Q15.6 8.4 18 6.2M14.2 6Q16.4 5.8 18.2 6Q18.4 8 18.1 10" />
     </>
   ),
-  // Two halves facing each other across a dashed line.
-  mirror: (
-    <>
-      <path d="M12 3.4Q12.2 4.6 12 5.8M12 9.2Q11.8 10.6 12 12M12 15.2Q12.2 16.6 12 18M12 20.6V21" />
-      <path d="M8.8 6.2Q9.1 12 8.8 17.8Q5.8 18.2 2.8 17.7Q5.4 12 8.8 6.2Z" />
-      <path d="M15.2 6.2Q14.9 12 15.2 17.8Q18.2 18.2 21.2 17.7Q18.6 12 15.2 6.2Z" />
-    </>
-  ),
+  mirror: MIRROR,
+  "mirror-up": turn(90, MIRROR),
+  // Lying on the bed and seen from the front, so its far half leans away.
+  "mirror-back": <g transform="matrix(1 0 -0.5 0.88 6 1.44)">{turn(90, MIRROR)}</g>,
   clone: (
     <>
       <path d="M10.4 4.4Q15.4 3.8 20.2 4.3Q20.6 9 20.1 13.9" />

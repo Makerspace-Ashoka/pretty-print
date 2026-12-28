@@ -1,12 +1,12 @@
 import { Popover } from "radix-ui";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@client/ui/button";
 import { Checkbox } from "@client/ui/checkbox";
 import { NumberField } from "@client/ui/fields";
 import { PixelIcon, type IconName } from "@client/ui/pixel/icons";
 
-import { CLONE, REMOVE, TOOLS, type Tool } from "./tools";
+import { CLONE, REMOVE, TOOLS, toolInfo, type Tool } from "./tools";
 
 /*
  * The bar along the top of the bed. The object tools are always here; they
@@ -59,6 +59,56 @@ export function BarButton({
   );
 }
 
+const MIRRORS = [
+  { axis: 0, icon: "mirror", label: "Left to right" },
+  { axis: 1, icon: "mirror-back", label: "Front to back" },
+  { axis: 2, icon: "mirror-up", label: "Top to bottom" },
+] as const satisfies readonly { axis: 0 | 1 | 2; icon: IconName; label: string }[];
+
+/**
+ * Mirror: its button, and a little box of three ways to flip the object, as it
+ * stands on the bed. The box stays open, so the same symbol flips it back; a
+ * click anywhere else, Escape or the button puts it away.
+ */
+export function MirrorButton({ open, onOpen, why, side = "bottom", onMirror }: { open: boolean; onOpen: (open: boolean) => void; why: string | null; side?: "bottom" | "left"; onMirror: (axis: 0 | 1 | 2) => void }) {
+  const info = toolInfo("mirror");
+  const button = useRef<HTMLSpanElement>(null);
+  return (
+    <Popover.Root open={open && !why} onOpenChange={onOpen}>
+      <Popover.Anchor asChild>
+        <span ref={button} className="inline-flex flex-col">
+          <BarButton {...info} keys={info.shortcut} why={why} pressed={open} onClick={() => onOpen(!open)} />
+        </span>
+      </Popover.Anchor>
+      <Popover.Portal>
+        <Popover.Content
+          side={side}
+          sideOffset={6}
+          collisionPadding={12}
+          aria-label="Mirror"
+          // The button closes it by itself, and the right-click menu that opened it hands the focus back as it goes.
+          onPointerDownOutside={(e) => button.current?.contains(e.target as Node) && e.preventDefault()}
+          onFocusOutside={(e) => e.preventDefault()}
+          className="px px-card z-[55] flex gap-1 p-1.5 [--px-c:var(--color-ink)] [--px-d:4px] [--px-dc:var(--color-ink)] motion-safe:animate-[px-rise_140ms_ease-out]"
+        >
+          {MIRRORS.map((m) => (
+            <button
+              key={m.axis}
+              type="button"
+              title={`Mirror ${m.label.toLowerCase()}`}
+              onClick={() => onMirror(m.axis)}
+              className="wiggle-on-hover flex min-w-[5.4rem] flex-col items-center gap-1.5 rounded-[9px_4px_8px_5px/5px_8px_4px_9px] px-2 py-2.5 text-[0.74rem] font-semibold leading-none transition-colors hover:bg-text/[0.06] active:bg-flame-wash"
+            >
+              <PixelIcon name={m.icon} size={32} className="wiggle" />
+              {m.label}
+            </button>
+          ))}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
 const Divider = () => <span aria-hidden className="mx-0.5 h-6 w-px bg-rule" />;
 
 export type ArrangeBar = {
@@ -79,6 +129,7 @@ export function Toolbar({
   count,
   tool,
   onTool,
+  onMirror,
   cloneWhy,
   onClone,
   onRemove,
@@ -96,6 +147,8 @@ export function Toolbar({
   count: number;
   tool: Tool | null;
   onTool: (tool: Tool | null) => void;
+  /** Flip the picked object across a plate axis: 0 left to right, 1 front to back, 2 top to bottom. */
+  onMirror: (axis: 0 | 1 | 2) => void;
   /** Why Clone can't be used, once something is picked. */
   cloneWhy: string | null;
   onClone: () => void;
@@ -120,9 +173,13 @@ export function Toolbar({
   return (
     <div className="@container border-b border-rule">
       <div role="toolbar" aria-label="Object tools" className="flex flex-wrap items-center gap-x-1 gap-y-1 px-2 py-1.5 sm:px-3">
-        {TOOLS.map((t) => (
-          <BarButton key={t.tool} {...t} keys={t.shortcut} why={toolOff?.(t.tool) ?? toolWhy} pressed={tool === t.tool} onClick={() => onTool(tool === t.tool ? null : t.tool)} />
-        ))}
+        {TOOLS.map((t) =>
+          t.tool === "mirror" ? (
+            <MirrorButton key={t.tool} open={tool === "mirror"} onOpen={(open) => onTool(open ? "mirror" : null)} why={toolOff?.(t.tool) ?? toolWhy} onMirror={onMirror} />
+          ) : (
+            <BarButton key={t.tool} {...t} keys={t.shortcut} why={toolOff?.(t.tool) ?? toolWhy} pressed={tool === t.tool} onClick={() => onTool(tool === t.tool ? null : t.tool)} />
+          ),
+        )}
         <Divider />
         <BarButton {...CLONE} keys={CLONE.shortcut} why={needOne ?? cloneWhy} onClick={onClone} />
         <BarButton {...REMOVE} keys={REMOVE.shortcut} why={needOne} danger onClick={onRemove} />

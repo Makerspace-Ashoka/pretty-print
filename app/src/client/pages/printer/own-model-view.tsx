@@ -12,7 +12,7 @@ import type { LoadedModel } from "@shared/geometry/types";
 
 import { mirror, moveTo, placeAll, refit, rescale, settle, startLayout, troubles, turn, type Models } from "../plate-builder/layout";
 import { Stage } from "../plate-builder/stage";
-import { BarButton } from "../plate-builder/toolbar";
+import { BarButton, MirrorButton } from "../plate-builder/toolbar";
 import { TOOLS, toolForKey, type Tool } from "../plate-builder/tools";
 import type { OwnPlacement } from "./calibrate-logic";
 
@@ -142,13 +142,16 @@ function OnBed({ upload, model, bed, colour, paused, onPlace }: Props & { model:
         onMove={(copyId, at) => setLayout((l) => moveTo(l, copyId, at))}
         onTurn={(copyId, rotation) => setLayout((l) => turn(l, { [copyId]: rotation }, models, bed))}
         onScale={(copyId, scale) => setLayout((l) => rescale(l, { [copyId]: scale }, models, bed))}
-        onMirror={(copyId, axis) => setLayout((l) => mirror(l, [copyId], axis, models, bed))}
         compact
       />
       <div role="toolbar" aria-label="Model tools" className="px px-card absolute top-3 right-3 z-10 flex flex-col gap-0.5 p-1 [--px-d:3px] max-sm:top-2 max-sm:right-2">
-        {SHOWN.map((t) => (
-          <BarButton key={t.tool} {...t} keys={t.shortcut} why={null} pressed={tool === t.tool} onClick={() => pickTool(tool === t.tool ? null : t.tool)} />
-        ))}
+        {SHOWN.map((t) =>
+          t.tool === "mirror" ? (
+            <MirrorButton key={t.tool} side="left" open={tool === "mirror"} onOpen={(open) => pickTool(open ? "mirror" : null)} why={null} onMirror={(axis) => copy && setLayout((l) => mirror(l, [copy], axis, models, bed))} />
+          ) : (
+            <BarButton key={t.tool} {...t} keys={t.shortcut} why={null} pressed={tool === t.tool} onClick={() => pickTool(tool === t.tool ? null : t.tool)} />
+          ),
+        )}
       </div>
     </div>
   );
