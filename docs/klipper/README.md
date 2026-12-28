@@ -1,6 +1,6 @@
 # Klipper macros for the Voron 2.4 350s
 
-`pretty_macros.cfg` is on November (192.168.30.117), included from `printer.cfg` after the other includes. Aden (192.168.30.126) still has the 2026-12-27 version, which loads at the front, until its purge bucket and brush are confirmed. The file needs `clean_nozzle.cfg`, which holds where the bucket and brush are. On November that file's `variable_purge_len` is 20, to make up for the 10 mm a load pulls back. Its `variable_tube_top` is 12, the wipe height checked at the printer (never lower), and its `variable_cross_z` is 35, the height it crosses the bed at.
+`pretty_macros.cfg` is on November (192.168.30.117), included from `printer.cfg` after the other includes. Aden (192.168.30.126) still has the 2026-12-27 version, which loads at the front, until its purge bucket and brush are confirmed. The file needs `clean_nozzle.cfg`, which holds where the bucket and brush are. On November that file's `variable_purge_len` is 20, to make up for the 10 mm a load pulls back. Its `variable_tube_top` is 14, the wipe height checked at the printer (never lower), and its `variable_cross_z` is 35, the height it crosses the bed at.
 
 - **PAUSE**: saves where it was and the temperatures, then pulls the filament back 1 mm. It lifts 10 mm (never past Z max) and parks at the rear centre, clear of the Euclid dock at the back left.
 - **RESUME**: heats back up if it cooled, then pushes the filament back. It moves over the saved spot at the parked height, and RESUME_BASE lowers it and carries on.
