@@ -232,6 +232,13 @@
       "when": 1798444213503,
       "tag": "0032_object_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798471235490,
+      "tag": "0033_plate_edits",
+      "breakpoints": true
     }
   ]
 }

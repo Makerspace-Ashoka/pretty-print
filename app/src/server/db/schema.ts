@@ -206,6 +206,8 @@ export const jobParts = pgTable(
 
 export const plateStatus = pgEnum("plate_status", PLATE_STATUSES);
 
+/** Who changed a plate, and when: the contents and settings, or its name. */
+export type PlateEdit = { by: string; at: string; revision: number };
 export type PlateProgress = { percent: number | null; layer: number | null; totalLayers: number | null; remainingMinutes: number | null };
 
 /** One bed's worth of copies, the settings they are sliced with, and the result. */
@@ -237,6 +239,8 @@ export const plates = pgTable(
     spoolColourId: text("spool_colour_id"),
     /** Who last asked for it to be sent to its printer. */
     sentBy: uuid("sent_by").references(() => users.id, { onDelete: "set null" }),
+    /** Every edit and who made it, oldest first. */
+    edits: jsonb("edits").$type<PlateEdit[]>().notNull().default([]),
     /** Which nozzle or toolhead prints it, as the printer counts them from 0 (H2: 0 right, 1 left; U1: T1 is 0). Null: the printer's default. */
     extruder: integer("extruder"),
     /** The nozzle size in mm it is sliced for ("0.6"), when it is not the printer's own. Null: the printer's own. */

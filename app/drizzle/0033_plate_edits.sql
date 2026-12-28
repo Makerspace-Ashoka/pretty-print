@@ -1,0 +1,1 @@
+ALTER TABLE "plates" ADD COLUMN "edits" jsonb DEFAULT '[]'::jsonb NOT NULL;

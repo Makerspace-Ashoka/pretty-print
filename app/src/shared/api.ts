@@ -335,6 +335,10 @@ export type PlateView = {
   items: PlateItemView[];
   objectCount: number;
   createdBy: Person;
+  /** Who sent the print it is on, or was last, to the printer. Null: not sent, or started on the printer itself. */
+  sentBy: Person | null;
+  /** People other than its maker who changed it, each with when they last did, newest first. */
+  editedBy: Array<{ person: Person; at: string }>;
   createdAt: string;
   slicedAt: string | null;
   sentAt: string | null;

@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 
@@ -203,6 +203,9 @@ async function lock(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], id:
   if (!row) throw notFound();
   return row;
 }
+
+/** The plate's edits with this one added. */
+const editedBy = (who: User, revision: number) => sql`${plates.edits} || ${JSON.stringify([{ by: who.id, at: new Date().toISOString(), revision }])}::jsonb`;
 
 /** On its printer now: being sent, or printing. */
 const ON_PRINTER = new Set<PlateStatus>(["sending", "printing"]);
@@ -416,6 +419,7 @@ export const plateRoutes = new Hono()
           settings: input.settings,
           notes: input.notes,
           revision: locked.revision + 1,
+          edits: editedBy(me, locked.revision + 1),
           thumbPath: null,
           printPicturePath: null,
           printPictureSmallPath: null,
@@ -449,9 +453,10 @@ export const plateRoutes = new Hono()
   .patch("/:code", async (c) => {
     const plate = await need(c);
     const { name } = await body(c, Rename);
+    const me = await viewer(c);
     await inTransaction(async (tx) => {
       const [unique] = await namesFor(tx, [name], plate.id);
-      await tx.update(plates).set({ name: unique! }).where(eq(plates.id, plate.id));
+      await tx.update(plates).set({ name: unique!, ...(unique !== plate.name ? { edits: editedBy(me, plate.revision) } : {}) }).where(eq(plates.id, plate.id));
     });
     announce("plates");
     return c.json(await detail(plate.id));
@@ -576,12 +581,11 @@ export const plateRoutes = new Hono()
   .post("/:code/send", async (c) => {
     let plate = await need(c);
     const options = await body(c, Send);
-    await db.update(plates).set({ sentBy: (await viewer(c)).id }).where(eq(plates.id, plate.id));
     // Sendable from any status that has a sliced file: it is made ready again first.
     if (plate.status !== "ready") plate = await readyToSendAgain(plate);
     // A plate sliced for another nozzle comes back as "slicing" and goes on its own once sliced.
     const warning = await sendWarning(plate, options).catch(() => null);
-    await sendPlate(plate, options);
+    await sendPlate(plate, options, (await viewer(c)).id);
     return c.json({ ...(await detail(plate.id)), warning } satisfies SendResult);
   })
 

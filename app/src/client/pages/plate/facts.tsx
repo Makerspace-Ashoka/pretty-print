@@ -5,7 +5,7 @@ import { Creature } from "@client/ui/creature";
 import { FilamentChips } from "@client/ui/part-thumb";
 import { PixelIcon } from "@client/ui/pixel/icons";
 import { Card, Fact } from "@client/ui/surface";
-import type { PlateDetail } from "@shared/api";
+import type { Person, PlateDetail } from "@shared/api";
 import { formatDuration, formatGrams, relativeTime } from "@shared/format";
 import { BRIM_MODES, brimHasWidth, INFILL_PATTERNS } from "@shared/print-settings";
 
@@ -14,6 +14,13 @@ import { tidyPreset } from "./words";
 const SUPPORTS = { off: "None", auto: "Where needed", tree: "Tree, where needed", painted: "Only where painted", "painted-tree": "Trees, only where painted" } as const;
 
 const mono = (text: string) => <span className="font-mono text-[0.9rem]">{text}</span>;
+
+const who = (person: Person) => (
+  <span className="flex min-w-0 items-center gap-1.5">
+    <Creature seed={person.avatar} size={20} still />
+    <span className="truncate">{person.name}</span>
+  </span>
+);
 
 /** What it prints in, on what, with which settings, and what it takes. */
 export function PlateFacts({ plate }: { plate: PlateDetail }) {
@@ -33,14 +40,23 @@ export function PlateFacts({ plate }: { plate: PlateDetail }) {
   if (plate.supportUsed != null) facts.push(["Supports used", plate.supportUsed ? "Yes" : "None"]);
   // A demo plate moves on a revision when it is sliced for a preview, edited or not.
   facts.push(["Revision", plate.revision > 1 ? `${plate.revision}, ${plate.demo ? "sliced for a preview" : "edited"}` : "1"]);
-  facts.push([
-    "Made by",
-    <span className="flex items-center gap-1.5">
-      <Creature seed={plate.createdBy.avatar} size={20} still />
-      <span className="truncate">{plate.createdBy.name}</span>
-    </span>,
-  ]);
+  facts.push(["Made by", who(plate.createdBy)]);
   facts.push(["Made", <time dateTime={plate.createdAt}>{relativeTime(plate.createdAt)}</time>]);
+  if (plate.editedBy.length)
+    facts.push([
+      "Edited by",
+      <span className="flex flex-col gap-1">
+        {plate.editedBy.map(({ person, at }) => (
+          <span key={person.code} className="flex flex-wrap items-center gap-x-1.5">
+            {who(person)}
+            <time dateTime={at} className="text-[0.84rem] text-quiet">
+              {relativeTime(at)}
+            </time>
+          </span>
+        ))}
+      </span>,
+    ]);
+  if (plate.sentBy) facts.push(["Sent by", who(plate.sentBy)]);
   if (plate.finishedAt) facts.push([plate.status === "failed" ? "Stopped" : "Finished", <time dateTime={plate.finishedAt}>{relativeTime(plate.finishedAt)}</time>]);
   facts.push([
     "Sliced file",

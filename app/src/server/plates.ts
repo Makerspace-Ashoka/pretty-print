@@ -38,7 +38,7 @@ export function listPrinters(): Promise<Printer[]> {
 /* ---------- loading ---------- */
 
 type Item = PlatePart & { part: JobPart; job: Job; owner: Person };
-export type PlateRow = Plate & { printer: Printer; creator: Person; items: Item[]; objects: PlateObject[] };
+export type PlateRow = Plate & { printer: Printer; creator: Person; sender: Person | null; editors: Array<{ person: Person; at: string }>; items: Item[]; objects: PlateObject[] };
 
 async function withEverything(rows: Plate[]): Promise<PlateRow[]> {
   if (rows.length === 0) return [];
@@ -48,7 +48,7 @@ async function withEverything(rows: Plate[]): Promise<PlateRow[]> {
     db
       .select({ id: users.id, code: users.code, name: users.name, avatarSeed: users.avatarSeed })
       .from(users)
-      .where(inArray(users.id, [...new Set(rows.map((r) => r.createdBy))])),
+      .where(inArray(users.id, [...new Set(rows.flatMap((r) => [r.createdBy, ...(r.sentBy ? [r.sentBy] : []), ...r.edits.map((e) => e.by)]))])),
     db
       .select({ item: plateParts, part: jobParts, job: jobs, owner: { id: users.id, code: users.code, name: users.name, avatarSeed: users.avatarSeed } })
       .from(plateParts)
@@ -63,6 +63,15 @@ async function withEverything(rows: Plate[]): Promise<PlateRow[]> {
     ...plate,
     printer: allPrinters.find((p) => p.id === plate.printerId)!,
     creator: personOf(creators.find((u) => u.id === plate.createdBy) ?? { id: plate.createdBy, code: "U-????", name: "Unknown", avatarSeed: null }),
+    sender: creators.filter((u) => u.id === plate.sentBy).map(personOf)[0] ?? null,
+    // Everyone but its maker who changed it, each with their last edit, newest first.
+    editors: creators
+      .filter((u) => u.id !== plate.createdBy)
+      .flatMap((u) => {
+        const last = plate.edits.filter((e) => e.by === u.id).at(-1);
+        return last ? [{ person: personOf(u), at: last.at }] : [];
+      })
+      .sort((a, b) => b.at.localeCompare(a.at)),
     items: items.filter((i) => i.item.plateId === plate.id).map((i) => ({ ...i.item, part: i.part, job: i.job, owner: personOf(i.owner) })),
     objects: objects.filter((o) => o.plateId === plate.id),
   }));
@@ -156,6 +165,8 @@ export function toPlateView(plate: PlateRow): PlateView {
     })),
     objectCount: plate.objects.length,
     createdBy: plate.creator,
+    sentBy: plate.sentAt ? plate.sender : null,
+    editedBy: plate.editors,
     createdAt: plate.createdAt.toISOString(),
     slicedAt: plate.slicedAt?.toISOString() ?? null,
     sentAt: plate.sentAt?.toISOString() ?? null,

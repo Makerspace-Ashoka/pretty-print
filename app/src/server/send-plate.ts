@@ -65,9 +65,9 @@ export function printerCanTake(printer: Printer, { calibration = false }: { cali
  * from there. It is claimed before the upload, so a double click (or the
  * automatic send and a person at once) cannot send it twice, and it goes
  * back to ready if the upload or the start fails. Answers the HTTP error
- * to show when it cannot.
+ * to show when it cannot. `by` is who sends it; left out, whoever asked for it when it was sliced.
  */
-export async function sendPlate(plate: PlateRow, options: SendInput): Promise<"sent" | "slicing"> {
+export async function sendPlate(plate: PlateRow, options: SendInput, by: string | null = plate.sentBy): Promise<"sent" | "slicing"> {
   if (plate.status !== "ready") throw new HttpError(409, "Only a ready plate can be sent.");
   // A demo plate may have been sliced for a preview; it still belongs to nobody real.
   if (plate.demo) throw new HttpError(409, plate.outputPath ? "This is a demo plate: it was sliced for a preview only, so it is not sent to a printer." : "This is a demo plate: it was never really sliced, so there is nothing to send.");
@@ -119,7 +119,7 @@ export async function sendPlate(plate: PlateRow, options: SendInput): Promise<"s
   }
   // Sliced for another nozzle than the one chosen: slice it again for that one, and send once it is ready.
   if (reslice) {
-    await resliceForSend(plate, { ...options, extruder }, filaments);
+    await resliceForSend(plate, { ...options, extruder }, filaments, by);
     return "slicing";
   }
   const { extruder: _chosen, filaments: _each, ...sendOpts } = options;
@@ -131,7 +131,7 @@ export async function sendPlate(plate: PlateRow, options: SendInput): Promise<"s
   const claimed = await db
     .update(plates)
     // Every copy on it now is in this print.
-    .set({ status: "sending", taskName: plate.code, sentRevision: plate.revision, amsTray: trays[0] ?? null, ...(keep ? { filaments: keep } : {}), printError: null, sendOptions: null, sendError: null, sentAt: new Date(), progress: null })
+    .set({ status: "sending", sentBy: by, taskName: plate.code, sentRevision: plate.revision, amsTray: trays[0] ?? null, ...(keep ? { filaments: keep } : {}), printError: null, sendOptions: null, sendError: null, sentAt: new Date(), progress: null })
     .where(and(eq(plates.id, plate.id), eq(plates.status, "ready")))
     .returning({ id: plates.id });
   if (claimed.length === 0) throw new HttpError(409, "Someone else is already sending this plate.");
@@ -205,7 +205,7 @@ export async function sendWarning(plate: PlateRow, options: SendInput): Promise<
  * an edit does, keeping the ask in `sendOptions` so `sendQueued` sends it
  * once it is ready. Answers the HTTP error when the plate changed meanwhile.
  */
-async function resliceForSend(plate: PlateRow, options: SendInput, filaments: PlateFilament[] | null) {
+async function resliceForSend(plate: PlateRow, options: SendInput, filaments: PlateFilament[] | null, by: string | null) {
   const moved = await db
     .update(plates)
     .set({
@@ -215,6 +215,7 @@ async function resliceForSend(plate: PlateRow, options: SendInput, filaments: Pl
       ...(filaments ? { filaments } : {}),
       revision: plate.revision + 1,
       sendOptions: options,
+      sentBy: by,
       sendError: null,
       error: null,
       errorDetail: null,

@@ -146,6 +146,28 @@ describe.skipIf(!url)("moving a sent plate to another printer (database)", () =>
     return plateNow();
   };
 
+  it("logs who edits a plate, and shows the ones who are not its maker", async () => {
+    const { db, schema, ids } = m;
+    const { eq } = await import("drizzle-orm");
+    const [other] = await db.insert(schema.users).values({ code: ids.makeCode("user"), name: "Second admin", email: `move-${ids.uuidv7()}@test.invalid`, role: "admin", demo: true }).returning();
+    try {
+      await db.update(schema.plates).set({ edits: [] }).where(eq(schema.plates.id, plateId));
+      await call("PATCH", `/plates/${plateCode}`, { name: `Mine ${plateCode}` });
+      const res = await m.app.request("/api/session", { method: "POST", headers: { host: "localhost", "content-type": "application/json" }, body: JSON.stringify({ user: other!.id }) });
+      const mine = cookie;
+      cookie = /pp_session=[^;]+/.exec(res.headers.get("set-cookie") ?? "")![0];
+      const seen = (await (await call("PATCH", `/plates/${plateCode}`, { name: `Theirs ${plateCode}` })).json()) as PlateDetail;
+      cookie = mine;
+      expect(seen.createdBy.name).toBe("Move test admin");
+      expect(seen.editedBy.map((e) => e.person.name)).toEqual(["Second admin"]);
+      const [row] = await db.select().from(schema.plates).where(eq(schema.plates.id, plateId));
+      expect(row!.edits.map((e) => e.by)).toEqual([userId, other!.id]);
+    } finally {
+      await db.delete(schema.sessions).where(eq(schema.sessions.userId, other!.id));
+      await db.delete(schema.users).where(eq(schema.users.id, other!.id));
+    }
+  });
+
   it("stays where it is while its printer runs it, or cannot say", async () => {
     const unknown = await call("PUT", `/plates/${plateCode}`, on(otherCode));
     expect(unknown.status).toBe(422);
