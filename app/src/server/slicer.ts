@@ -161,6 +161,8 @@ export type SliceRequest = {
     paint?: PartPaint;
     copies?: number;
     filament?: number;
+    /** By position in `transforms`: the slot a copy prints in, and process keys that win over the plate's for it alone. */
+    each?: Array<{ filament?: number | null; settings?: Record<string, string> | null }>;
   }>;
   machine: string;
   /** The printer's own machine-setting changes (printers.machine_overrides), merged over the machine preset. */

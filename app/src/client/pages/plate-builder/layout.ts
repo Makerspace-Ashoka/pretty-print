@@ -4,27 +4,33 @@ import { UNIT_SCALE, matrixOf, placeModel, quatFrom, rotatedBoundsCached, type P
 import type { PlateRect, PrinterBed } from "@shared/geometry/printers";
 import type { LoadedModel, Quat, Vec2, Vec3 } from "@shared/geometry/types";
 import { EMPTY_PAINT } from "@shared/geometry/paint";
-import type { PartPaint } from "@shared/api";
+import type { CopyOwn, PartPaint } from "@shared/api";
+import { colourOfCopy, plateSlotsUsed } from "@shared/plate-filaments";
+import { effectiveSettings, type ObjectSettingKey, type ObjectSettings, type PrintSettings } from "@shared/print-settings";
 import { Matrix4, Quaternion, Vector3 } from "three";
+
+import { renumberPaint, withBase } from "./filaments";
 
 /*
  * What is on one plate, without any drawing. Every copy has its own spot and
  * its own turn; the copies of a part share where supports and colours are
  * painted (the server keeps one paint per part on a plate, on the model
  * itself, so it holds however each copy is turned): a clone or a pasted copy
- * comes in the same colours.
+ * comes in the same colours. Each copy may print in a filament slot of its own
+ * and change print settings for itself alone.
  */
 
-/** How one copy is drawn: its own turn and size, and its part's paint. */
-export type Pose = { rotation: Quat; scale: Vec3; paint: PartPaint };
+/** How one copy is drawn: its own turn, size and slot, and its part's paint. */
+export type Pose = { rotation: Quat; scale: Vec3; paint: PartPaint; slot: number };
 /**
  * One physical copy on the bed. `n` is its copy number within the part (for
  * "copy 3"). `at` is the middle of its footprint, or null until a spot is
  * found. `scale` stretches it along its own axes (1 is as the file has it).
  * `from` is a matrix the server sent, turned into a turn, a size and a spot
- * once the model has loaded.
+ * once the model has loaded. `slot` is the filament slot it prints in, when not
+ * its part's; `own` the settings it changes from the plate's.
  */
-export type Copy = { id: string; partId: string; n: number; at: Vec2 | null; rotation: Quat; scale: Vec3; from?: number[] };
+export type Copy = { id: string; partId: string; n: number; at: Vec2 | null; rotation: Quat; scale: Vec3; from?: number[]; slot?: number; own?: ObjectSettings };
 /** `paint` is keyed by part, and has an entry for every part with a copy on the plate. */
 export type Layout = { paint: Record<string, PartPaint>; copies: Copy[] };
 
@@ -35,23 +41,106 @@ const STRAIGHT: Quat = [0, 0, 0, 1];
 
 export const copyId = (partId: string, n: number) => `${partId}#${n}`;
 
+/** What a copy has of its own, with nothing written for what it has not. */
+const ownOf = (c: { slot?: number | null; own?: ObjectSettings | null } | undefined) => ({ ...(c?.slot ? { slot: c.slot } : {}), ...(c?.own ? { own: c.own } : {}) });
+
 /** One entry per part: which copy numbers go on (or how many, numbered from 1), and optionally where they were. */
-export type StartPart = { id: string; copies: number | number[]; paint?: PartPaint; matrices?: number[][] };
+export type StartPart = { id: string; copies: number | number[]; paint?: PartPaint; matrices?: number[][]; each?: ReadonlyArray<CopyOwn> };
 
 export function startLayout(parts: StartPart[]): Layout {
   const numbers = (p: StartPart) => (typeof p.copies === "number" ? Array.from({ length: p.copies }, (_, k) => k + 1) : p.copies);
   return {
     paint: Object.fromEntries(parts.map((p) => [p.id, p.paint ?? EMPTY_PAINT])),
     copies: parts.flatMap((p) =>
-      numbers(p).map((n, k): Copy => ({ id: copyId(p.id, n), partId: p.id, n, at: null, rotation: STRAIGHT, scale: UNIT_SCALE, ...(p.matrices?.[k] ? { from: p.matrices[k] } : {}) })),
+      numbers(p).map((n, k): Copy => ({ id: copyId(p.id, n), partId: p.id, n, at: null, rotation: STRAIGHT, scale: UNIT_SCALE, ...(p.matrices?.[k] ? { from: p.matrices[k] } : {}), ...ownOf({ slot: p.each?.[k]?.slot, own: p.each?.[k]?.settings }) })),
     ),
+  };
+}
+
+/* ----- the slot each copy prints in ----- */
+
+/** The filament slot a copy prints in: its own, else its part's. */
+export const slotOf = (layout: Layout, copy: Copy) => copy.slot ?? layout.paint[copy.partId]?.colour?.base ?? 1;
+
+/** Every slot the copies print or are painted in, lowest first. */
+export const slotsOn = (layout: Layout): number[] =>
+  plateSlotsUsed(layout.copies.map((c) => ({ ...(layout.paint[c.partId] ?? EMPTY_PAINT), colour: colourOfCopy(layout.paint[c.partId]?.colour, slotOf(layout, c)) })));
+
+/** The parts with a copy on another slot than the part's: what is painted in the part's own slot shows on that copy. */
+export const mixedParts = (layout: Layout): ReadonlySet<string> => new Set(layout.copies.filter((c) => slotOf(layout, c) !== (layout.paint[c.partId]?.colour?.base ?? 1)).map((c) => c.partId));
+
+/** Print these copies in `slot`, and only these. Once every copy of a part is on one slot, it is the part's. */
+export function setSlot(layout: Layout, ids: ReadonlySet<string>, slot: number): Layout {
+  const parts = new Set(layout.copies.filter((c) => ids.has(c.id) && slotOf(layout, c) !== slot).map((c) => c.partId));
+  if (parts.size === 0) return layout;
+  const now = new Map(layout.copies.map((c) => [c.id, ids.has(c.id) ? slot : slotOf(layout, c)]));
+  const whole = new Set([...parts].filter((id) => layout.copies.every((c) => c.partId !== id || now.get(c.id) === slot)));
+  return {
+    paint: Object.fromEntries(Object.entries(layout.paint).map(([id, p]) => [id, whole.has(id) ? withBase(p, slot) : p])),
+    copies: layout.copies.map((c) => {
+      if (!parts.has(c.partId)) return c;
+      const { slot: _was, ...rest } = c;
+      const base = whole.has(c.partId) ? slot : (layout.paint[c.partId]?.colour?.base ?? 1);
+      return now.get(c.id) === base ? rest : { ...rest, slot: now.get(c.id)! };
+    }),
+  };
+}
+
+/** Every slot renumbered through `to` (the boxes moved, or one went): the parts', the painted ones and the copies' own. */
+export function renumberLayout(layout: Layout, to: ReadonlyMap<number, number>): Layout {
+  const mixed = mixedParts(layout);
+  const next = mapPaint(layout, (p, id) => renumberPaint(p, to, mixed.has(id)));
+  if (!layout.copies.some((c) => c.slot && (to.get(c.slot) ?? 1) !== c.slot)) return next;
+  return { ...next, copies: next.copies.map((c) => (c.slot ? { ...c, slot: to.get(c.slot) ?? 1 } : c)) };
+}
+
+/** One filament for the whole plate: no colour painted, and no copy on a slot of its own. */
+export function plainLayout(layout: Layout): Layout {
+  const next = mapPaint(layout, (p) => (p.colour ? { enforce: p.enforce, block: p.block } : p));
+  if (!layout.copies.some((c) => c.slot)) return next;
+  return { ...next, copies: next.copies.map(({ slot: _gone, ...c }) => c) };
+}
+
+/* ----- the settings each copy has of its own ----- */
+
+/** Change some settings for these copies alone. One set to undefined, or to what the plate has, follows the plate again. */
+export function patchOwn(layout: Layout, ids: ReadonlySet<string>, patch: ObjectSettings, plate: PrintSettings): Layout {
+  return {
+    ...layout,
+    copies: layout.copies.map((c) => {
+      if (!ids.has(c.id)) return c;
+      const merged = Object.entries({ ...c.own, ...patch }).filter(([k, v]) => v !== undefined && !(k in patch && v === plate[k as ObjectSettingKey]));
+      const { own: _was, ...rest } = c;
+      return merged.length ? { ...rest, own: Object.fromEntries(merged) as ObjectSettings } : rest;
+    }),
+  };
+}
+
+/**
+ * The settings to lay a plate out with, when objects have their own: the arranger knows one set for all, so it
+ * gets supports if any object has them, and the widest brim.
+ */
+export function roomiest(plate: PrintSettings, own: ReadonlyArray<ObjectSettings | undefined>): PrintSettings {
+  const all = own.map((o) => effectiveSettings(plate, o));
+  const supported = all.find((s) => s.support !== "off");
+  // "Brim" of a set width takes the most room; the other kinds are the slicer's to size.
+  const brims = all.filter((s) => s.brim !== "no_brim");
+  const widest = brims.reduce<PrintSettings | undefined>((a, b) => (!a || b.brimWidth > a.brimWidth ? b : a), undefined);
+  return {
+    ...plate,
+    ...(plate.support === "off" && supported ? { support: supported.support, supportStyle: supported.supportStyle } : {}),
+    ...(widest ? { brim: widest.brim, brimWidth: widest.brimWidth } : {}),
+    raftLayers: Math.max(plate.raftLayers, ...all.map((s) => s.raftLayers)),
   };
 }
 
 /** More copies of a part, after the ones already there. They start straight; a part new to the plate starts unpainted. */
 export function addCopies(layout: Layout, partId: string, numbers: number[], paint: PartPaint = EMPTY_PAINT): Layout {
   const have = new Set(layout.copies.map((c) => c.id));
-  const more = numbers.filter((n) => !have.has(copyId(partId, n))).map((n): Copy => ({ id: copyId(partId, n), partId, n, at: null, rotation: STRAIGHT, scale: UNIT_SCALE }));
+  // In its part's slot; when every copy has moved off that, in the slot of the first one.
+  const twins = layout.copies.filter((c) => c.partId === partId);
+  const slot = twins.length && twins.every((c) => c.slot) ? twins[0]!.slot : undefined;
+  const more = numbers.filter((n) => !have.has(copyId(partId, n))).map((n): Copy => ({ id: copyId(partId, n), partId, n, at: null, rotation: STRAIGHT, scale: UNIT_SCALE, ...ownOf({ slot }) }));
   if (more.length === 0) return layout;
   return { paint: layout.paint[partId] ? layout.paint : { ...layout.paint, [partId]: paint }, copies: [...layout.copies, ...more] };
 }
@@ -99,7 +188,7 @@ export function splitLayout(layout: Layout, whole: string, pieces: readonly stri
   const copies = layout.copies.flatMap((c): Copy[] => {
     if (c.partId !== whole) return [c];
     const from = matrices[c.id] ?? c.from;
-    return pieces.map((id) => ({ id: copyId(id, c.n), partId: id, n: c.n, at: null, rotation: STRAIGHT, scale: UNIT_SCALE, ...(from ? { from } : {}) }));
+    return pieces.map((id) => ({ id: copyId(id, c.n), partId: id, n: c.n, at: null, rotation: STRAIGHT, scale: UNIT_SCALE, ...(from ? { from } : {}), ...ownOf(c) }));
   });
   const had = layout.paint[whole];
   const piecePaint: PartPaint = { ...EMPTY_PAINT, ...(had?.colour ? { colour: { base: had.colour.base, slots: {} } } : {}) };
@@ -243,7 +332,7 @@ export function cloneCopies(layout: Layout, wanted: ReadonlyArray<{ of: string; 
   for (const { of, n } of wanted) {
     const source = out.copies.find((c) => c.id === of);
     if (!source || !models[source.partId] || out.copies.some((c) => c.id === copyId(source.partId, n))) continue;
-    const copy: Copy = { id: copyId(source.partId, n), partId: source.partId, n, at: null, rotation: source.rotation, scale: source.scale };
+    const copy: Copy = { id: copyId(source.partId, n), partId: source.partId, n, at: null, rotation: source.rotation, scale: source.scale, ...ownOf(source) };
     out = { ...out, copies: [...out.copies, { ...copy, at: source.at && spotBeside(source, out, models, bed) }] };
   }
   return out === layout ? layout : settle(out, models, bed);
@@ -322,7 +411,7 @@ export function placeAll(layout: Layout, models: Models): Placed[] {
     const model = models[copy.partId];
     const paint = layout.paint[copy.partId];
     if (!model || !paint || !copy.at) return [];
-    return [{ copy, model, pose: { rotation: copy.rotation, scale: copy.scale, paint }, transform: placeModel(model, { rotation: copy.rotation, scale: copy.scale, position: copy.at }) }];
+    return [{ copy, model, pose: { rotation: copy.rotation, scale: copy.scale, paint, slot: slotOf(layout, copy) }, transform: placeModel(model, { rotation: copy.rotation, scale: copy.scale, position: copy.at }) }];
   });
 }
 

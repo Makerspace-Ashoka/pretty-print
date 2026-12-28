@@ -2,7 +2,7 @@ import { Switch } from "@client/ui/checkbox";
 import { NumberField } from "@client/ui/fields";
 import { Select, Swatch } from "@client/ui/select";
 import type { PlateFilament } from "@shared/api";
-import { FEATURE_FILAMENTS, SCARF_MODES, SEAM_AND_COLOUR_DEFAULTS, type FeatureFilament, type PrintSettings } from "@shared/print-settings";
+import { FEATURE_FILAMENTS, SCARF_MODES, SEAM_AND_COLOUR_DEFAULTS, type FeatureFilament, type ObjectSettingKey, type PrintSettings } from "@shared/print-settings";
 
 import { isEmptyBox } from "./filaments";
 import type { TowerBox } from "./prime-tower";
@@ -16,23 +16,25 @@ type Set = (patch: Partial<PrintSettings>) => void;
 const D = SEAM_AND_COLOUR_DEFAULTS;
 
 /** Scarf seams: the seam ramps in over a short length instead of starting in one spot. */
-export function SeamSettings({ s, setting }: { s: PrintSettings; setting: Set }) {
+export function SeamSettings({ s, setting, mixed = () => false }: { s: PrintSettings; setting: Set; /** The objects picked don't agree on it. */ mixed?: (k: ObjectSettingKey) => boolean }) {
+  const some = (k: ObjectSettingKey) => (mixed(k) ? " (mixed)" : "");
   const scarf = s.scarf ?? D.scarf;
   const conditional = s.scarfConditional ?? D.scarfConditional;
   return (
     <>
-      <Select label="Scarf seam" value={scarf} onChange={(v) => setting({ scarf: v })} options={[...SCARF_MODES]} hint={SCARF_MODES.find((m) => m.value === scarf)?.hint} />
+      <Select label="Scarf seam" value={mixed("scarf") ? null : scarf} placeholder="Mixed" onChange={(v) => setting({ scarf: v })} options={[...SCARF_MODES]} hint={SCARF_MODES.find((m) => m.value === scarf)?.hint} />
       {scarf !== "none" && (
         <>
           <div className="grid grid-cols-2 gap-x-3 gap-y-4">
-            <NumberField compact label="Scarf length (mm)" value={Math.round(s.scarfLength ?? D.scarfLength)} min={0} max={100} onChange={(scarfLength) => setting({ scarfLength })} />
-            <NumberField compact label="Scarf steps" value={s.scarfSteps ?? D.scarfSteps} min={1} max={100} onChange={(scarfSteps) => setting({ scarfSteps })} />
+            <NumberField compact label="Scarf length (mm)" mixed={mixed("scarfLength")} value={Math.round(s.scarfLength ?? D.scarfLength)} min={0} max={100} onChange={(scarfLength) => setting({ scarfLength })} />
+            <NumberField compact label="Scarf steps" mixed={mixed("scarfSteps")} value={s.scarfSteps ?? D.scarfSteps} min={1} max={100} onChange={(scarfSteps) => setting({ scarfSteps })} />
           </div>
-          <Switch label="Conditional scarf joint" on={conditional} onChange={(scarfConditional) => setting({ scarfConditional })} />
+          <Switch label={`Conditional scarf joint${some("scarfConditional")}`} on={conditional} onChange={(scarfConditional) => setting({ scarfConditional })} />
           {conditional && (
             <NumberField
               compact
               label="Angle threshold (°)"
+              mixed={mixed("scarfAngle")}
               hint="Sharper corners get a standard seam."
               value={s.scarfAngle ?? D.scarfAngle}
               min={0}
@@ -40,7 +42,7 @@ export function SeamSettings({ s, setting }: { s: PrintSettings; setting: Set })
               onChange={(scarfAngle) => setting({ scarfAngle })}
             />
           )}
-          <Switch label="Scarf inner walls" on={s.scarfInnerWalls ?? D.scarfInnerWalls} onChange={(scarfInnerWalls) => setting({ scarfInnerWalls })} />
+          <Switch label={`Scarf inner walls${some("scarfInnerWalls")}`} on={s.scarfInnerWalls ?? D.scarfInnerWalls} onChange={(scarfInnerWalls) => setting({ scarfInnerWalls })} />
         </>
       )}
     </>

@@ -4,7 +4,7 @@ import type { ZMoves } from "./machine-settings";
 import type { ModelFormat } from "./geometry/types";
 import type { PrinterState } from "./printer-state";
 import type { Accent, PrinterLook } from "./printer-look";
-import type { PrintSettings } from "./print-settings";
+import type { ObjectSettings, PrintSettings } from "./print-settings";
 import type { CopyState, Counts, JobFilter, JobStatus } from "./progress";
 import type { JobState, PlateStatus, SettableJobState, SettablePlateStatus } from "./status";
 
@@ -372,7 +372,11 @@ export type PartPaint = { enforce: number[]; block: number[]; colour?: ColourPai
 
 /** `extra`: a copy beyond what its job asked for (a reprint). */
 /** `later`: put on after the plate went to its printer, so not in the print there. */
-export type PlateObjectView = { id: string; code: string; n: number; partId: string; matrix: number[]; extra: boolean; later: boolean };
+/** `slot`: the filament slot it prints in; null follows its part's (`paint.colour.base`). `settings`: what it changes from the plate's. */
+export type PlateObjectView = { id: string; code: string; n: number; partId: string; matrix: number[]; extra: boolean; later: boolean; slot: number | null; settings: ObjectSettings | null };
+
+/** What one copy has of its own: the slot it prints in, and settings that win over the plate's. */
+export type CopyOwn = { slot?: number | null; settings?: ObjectSettings | null };
 
 /** One plate, with every object and where it sits. */
 export type PlateDetail = PlateView & {
@@ -418,8 +422,9 @@ export type SlicingView = {
  * One part on a plate. The last `extras` of its matrices are extra copies,
  * beyond what its job asked for (a reprint): they need no waiting copies and
  * do not count towards the job. Only for jobs in the queue or done.
+ * `each`, by position in `matrices`, is what each copy has of its own.
  */
-export type PlatePartInput = { partId: string; paint: PartPaint; matrices: number[][]; extras?: number };
+export type PlatePartInput = { partId: string; paint: PartPaint; matrices: number[][]; extras?: number; each?: Array<CopyOwn | null> };
 
 /** What happens once a plate is saved: keep it unsliced, slice it (the default), or slice it and send it to its printer. */
 export type AfterSave = "save" | "slice" | "send";

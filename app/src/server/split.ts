@@ -82,7 +82,7 @@ async function lockPlates(tx: Tx, partIds: string[]) {
 /** A plate's objects and parts as the rewrite helpers see them. */
 async function contentsOf(tx: Tx, plateId: string): Promise<PlateContents> {
   const [objects, items] = await Promise.all([
-    tx.select({ partId: plateObjects.partId, n: plateObjects.n, matrix: plateObjects.matrix, extra: plateObjects.extra }).from(plateObjects).where(eq(plateObjects.plateId, plateId)),
+    tx.select({ partId: plateObjects.partId, n: plateObjects.n, matrix: plateObjects.matrix, extra: plateObjects.extra, slot: plateObjects.slot, settings: plateObjects.settings }).from(plateObjects).where(eq(plateObjects.plateId, plateId)),
     tx.select({ partId: plateParts.partId, paint: plateParts.paint, position: plateParts.position }).from(plateParts).where(eq(plateParts.plateId, plateId)),
   ]);
   return { objects, items };

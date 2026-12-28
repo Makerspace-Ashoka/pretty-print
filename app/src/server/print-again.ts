@@ -35,6 +35,8 @@ export type AgainPart = {
   paint: PartPaint;
   /** Where each of its copies sat. */
   matrices: number[][];
+  /** What each of them had of its own (slot, settings), in the same order. */
+  each?: NewPlateInput["parts"][number]["each"];
   /** How many of the job's own copies are still waiting: these count towards the print first. */
   free?: number;
 };
@@ -70,7 +72,7 @@ export function againPlan(parts: readonly AgainPart[]): { kept: NewPlateInput["p
     const extras = part.matrices.length - copies;
     const refused = refusal({ code: part.code, jobCode: part.jobCode, state: part.state, rejected: part.rejected, retired: part.retired, free }, { copies, extras });
     if (refused) left.push({ partCode: part.code, jobCode: part.jobCode, title: part.title, why: leftWhy(part) });
-    else kept.push({ partId: part.partId, paint: part.paint, matrices: part.matrices, extras });
+    else kept.push({ partId: part.partId, paint: part.paint, matrices: part.matrices, extras, ...(part.each ? { each: part.each } : {}) });
   }
   return { kept, left };
 }
@@ -159,6 +161,7 @@ export async function printAgain(plate: PlateRow, adminId: string): Promise<{ id
           retired: Boolean(now.get(part.id)?.retiredAt),
           paint,
           matrices: plate.objects.filter((o) => o.partId === part.id).map((o) => o.matrix),
+          each: plate.objects.filter((o) => o.partId === part.id).map(({ slot, settings }) => ({ slot, settings })),
           free: waiting.get(part.id) ?? 0,
         })),
       );

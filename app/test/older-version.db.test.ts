@@ -195,4 +195,16 @@ describe.skipIf(!url)("editing a plate while it prints (database)", () => {
     expect(a).toMatchObject({ printing: 3, planned: 0 });
     expect(b).toMatchObject({ printing: 1, planned: 0 });
   });
+
+  it("keeps each copy's own settings", async () => {
+    const plate = edited("save");
+    const own = { infillDensity: 60, support: "tree" as const };
+    const each = [null, { settings: own }, { slot: 1, settings: {} }];
+    const res = await call("PUT", `/plates/${plateCode}`, { ...plate, parts: [{ ...plate.parts[0], each }, plate.parts[1]] });
+    expect(res.status).toBe(200);
+    const saved = (await (await call("GET", `/plates/${plateCode}`)).json()) as PlateDetail;
+    expect(saved.parts[0]!.objects.map((o) => [o.slot, o.settings])).toEqual([[null, null], [null, own], [null, null]]);
+    const refused = await call("PUT", `/plates/${plateCode}`, { ...plate, parts: [{ ...plate.parts[0], each: [{ settings: { primeTower: false } }] }] });
+    expect(refused.status).toBe(400);
+  });
 });

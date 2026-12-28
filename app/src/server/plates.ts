@@ -1,4 +1,4 @@
-import { clampColour, clashWords, filamentsOf, kindClash, plateSlotsUsed } from "@shared/plate-filaments";
+import { clampColour, clashWords, colourOfCopy, filamentsOf, kindClash, plateSlotsUsed } from "@shared/plate-filaments";
 import { TransactionRollbackError, and, asc, count, desc, eq, ilike, inArray, isNull, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 
 import { getLink } from "@server/bambu/monitor";
@@ -12,7 +12,7 @@ import { partUrls, personOf, versionOf } from "@server/jobs";
 import { sliceChoiceFor } from "@server/profiles";
 import { extruderAreasFor, reachOfSlice } from "@server/reach";
 import { SlicerError, catalogue, slicePlate, type SliceRequest, sliceProgress, slicerHealth } from "@server/slicer";
-import type { NewPlateInput, Person, PlateDetail, PlateFilament, PlateView, SendInput, SlicingView } from "@shared/api";
+import type { CopyOwn, NewPlateInput, PartPaint, Person, PlateDetail, PlateFilament, PlateView, SendInput, SlicingView } from "@shared/api";
 import { colourOf } from "@shared/filaments";
 import { MAX_SLOTS, isToolchanger, multiFilament, nozzleCount, nozzleWhere } from "@shared/nozzles";
 import { machineFor, reportsNozzleOf, sameSize, sizesOf, slicedSizes } from "@shared/nozzle-sizes";
@@ -20,7 +20,7 @@ import { stemOf, tidyPlateName, uniqueNames } from "@shared/plate-name";
 import { sliceWarnings } from "@shared/slice-words";
 import type { PrinterBed } from "@shared/geometry/printers";
 import { lookOf, isAccent } from "@shared/printer-look";
-import { bedTypeOf } from "@shared/print-settings";
+import { bedTypeOf, objectOverrides, tidyOwn } from "@shared/print-settings";
 import { HOLDING_PLATE_STATUSES, addedAfterSend, olderOnPrinter } from "@shared/progress";
 import { EDITABLE_PLATE_STATUSES, type JobState, type PlateStatus } from "@shared/status";
 
@@ -178,7 +178,7 @@ export function toPlateDetail(plate: PlateRow): PlateDetail {
       paint,
       objects: plate.objects
         .filter((o) => o.partId === part.id)
-        .map((o) => ({ id: o.id, code: objectCode(plate.code, o.n), n: o.n, partId: o.partId, matrix: o.matrix, extra: o.extra, later: older && addedAfterSend(o.addedRevision, plate.sentRevision) })),
+        .map((o) => ({ id: o.id, code: objectCode(plate.code, o.n), n: o.n, partId: o.partId, matrix: o.matrix, extra: o.extra, later: older && addedAfterSend(o.addedRevision, plate.sentRevision), slot: o.slot, settings: o.settings })),
     })),
   };
 }
@@ -471,11 +471,20 @@ export function canPaintColour(printer: Printer): boolean {
 export function checkPaint(printer: Printer, parts: NewPlateInput["parts"], count: number): NewPlateInput["parts"] {
   const out = parts.map((part) => {
     const { colour, ...rest } = part.paint;
-    const clamped = clampColour(colour, count);
+    const base = clampColour(colour, count)?.base ?? 1;
+    // A copy's own slot counts only when the plate has it and it is not the part's anyway.
+    const each = part.each?.slice(0, part.matrices.length).map((own) => {
+      const slot = own?.slot && own.slot <= count && own.slot !== base ? own.slot : null;
+      const settings = tidyOwn(own?.settings);
+      return slot || settings ? { slot, settings } : null;
+    });
+    const clamped = clampColour(colour, count, each?.some((own) => own?.slot));
     const plain = !clamped || (clamped.base === 1 && Object.keys(clamped.slots).length === 0);
-    return { ...part, paint: plain ? rest : { ...rest, colour: clamped } };
+    const paint: PartPaint = plain ? rest : { ...rest, colour: clamped };
+    return { ...part, paint, ...(each ? { each: each.some(Boolean) ? each : undefined } : {}) };
   });
-  if (plateSlotsUsed(out.map((p) => p.paint)).some((slot) => slot > 1) && !canPaintColour(printer)) throw new HttpError(409, ONE_COLOUR_ONLY);
+  const paints = out.flatMap((p) => [p.paint, ...(p.each ?? []).map((own) => ({ ...p.paint, colour: colourOfCopy(p.paint.colour, own?.slot) }))]);
+  if (plateSlotsUsed(paints).some((slot) => slot > 1) && !canPaintColour(printer)) throw new HttpError(409, ONE_COLOUR_ONLY);
   return out;
 }
 
@@ -509,12 +518,12 @@ export async function resolvePlateInput(input: NewPlateInput) {
 export const nozzleOf = (printer: Pick<Printer, "nozzle">, wanted: string | null | undefined): string | null =>
   wanted == null || sameSize(wanted, printer.nozzle) ? null : String(Number(wanted));
 
-/** A plate's objects, numbered 1, 2, 3… in order; the last `extras` of each part are extra copies. */
-export function objectsOf(parts: NewPlateInput["parts"]): Array<{ partId: string; n: number; matrix: number[]; extra: boolean }> {
+/** A plate's objects, numbered 1, 2, 3… in order, each with what it has of its own; the last `extras` of each part are extra copies. */
+export function objectsOf(parts: NewPlateInput["parts"]): Array<{ partId: string; n: number; matrix: number[]; extra: boolean } & CopyOwn> {
   let n = 0;
   return parts.flatMap((p) => {
     const regular = p.matrices.length - extrasOf(p);
-    return p.matrices.map((matrix, i) => ({ partId: p.partId, n: (n += 1), matrix, extra: i >= regular }));
+    return p.matrices.map((matrix, i) => ({ partId: p.partId, n: (n += 1), matrix, extra: i >= regular, ...p.each?.[i] }));
   });
 }
 
@@ -661,14 +670,18 @@ export async function runSlice(plateId: string, { keepStatus = false }: { keepSt
     const nozzles = slicedSizes(plate.printer.link === "bambu" ? getLink(plate.printer.id)?.state : undefined, plate.nozzle, plate.extruder);
     const list = filamentsOf(plate);
     const request: SliceRequest = {
-      objects: plate.items.map(({ part, job, paint }) => ({
-        file: part.modelPath,
-        name: `${partCode(job.code, part.n)} ${job.title}`,
-        transforms: plate.objects.filter((o) => o.partId === part.id).map((o) => o.matrix),
-        paint,
-        // The slot the whole part prints in; colour painted on it rides along in `paint`.
-        filament: paint.colour?.base ?? 1,
-      })),
+      objects: plate.items.map(({ part, job, paint }) => {
+        const copies = plate.objects.filter((o) => o.partId === part.id);
+        return {
+          file: part.modelPath,
+          name: `${partCode(job.code, part.n)} ${job.title}`,
+          transforms: copies.map((o) => o.matrix),
+          paint,
+          // The slot the part prints in, unless a copy has its own; colour painted on it rides along in `paint`.
+          filament: paint.colour?.base ?? 1,
+          each: copies.map((o) => ({ filament: o.slot, settings: objectOverrides(plate.settings, o.settings) })),
+        };
+      }),
       machine,
       machineOverrides: plate.printer.machineOverrides,
       engine,

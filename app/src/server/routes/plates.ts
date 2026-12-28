@@ -44,7 +44,7 @@ import { IDLE, sendPlate, sendWarning } from "@server/send-plate";
 import { dataPath, removeStored, savePicture } from "@server/storage";
 import type { AfterSave, ColourPaint, ControlInput, NewPlateInput, NewPlatesInput, PlateFilament, PlateRename, PlateStatusInput, PrintAgainResult, SendInput, SendResult, SliceInput } from "@shared/api";
 import { isFilamentId } from "@shared/filaments";
-import { BED_TYPES, DEFAULT_BED_TYPE, PrintSettingsSchema } from "@shared/print-settings";
+import { BED_TYPES, DEFAULT_BED_TYPE, ObjectSettingsSchema, PrintSettingsSchema } from "@shared/print-settings";
 import { PLATE_COUNTS_AS, SENT_PLATE_STATUSES, addedAfterSend } from "@shared/progress";
 import { EDITABLE_PLATE_STATUSES, PLATE_STATUSES, SETTABLE_PLATE_STATUSES, type PlateStatus } from "@shared/status";
 import { stillOn } from "@shared/still-on";
@@ -109,6 +109,11 @@ const PlateInput = z
           matrices: z.array(z.array(z.number().finite()).length(16)).min(1, "Every part needs at least one copy.").max(MAX_OBJECTS),
           /** The last this many of `matrices` are extra copies (reprints). */
           extras: z.number().int().nonnegative().optional(),
+          /** By position in `matrices`: the slot a copy prints in and the settings it changes. */
+          each: z
+            .array(z.object({ slot: z.number().int().min(1).max(MAX_FILAMENTS).nullish(), settings: ObjectSettingsSchema.nullish() }).nullable())
+            .max(MAX_OBJECTS)
+            .optional(),
         }),
       )
       .min(1, "Put at least one print on the plate.")

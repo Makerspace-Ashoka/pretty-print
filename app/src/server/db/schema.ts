@@ -8,7 +8,7 @@ import type { PrinterBed } from "../../shared/geometry/printers";
 import type { RunFilament, RunStatus } from "../../shared/history";
 import type { Overrides } from "../../shared/profiles";
 import type { PrinterLook } from "../../shared/printer-look";
-import type { PrintSettings } from "../../shared/print-settings";
+import type { ObjectSettings, PrintSettings } from "../../shared/print-settings";
 import { JOB_STATES, PLATE_STATUSES } from "../../shared/status";
 import { uuidv7 } from "../ids";
 import { secret } from "../security/secret-column";
@@ -332,6 +332,10 @@ export const plateObjects = pgTable(
      * on (or done by) the printer: it waits on the plate. 0 for copies from before this was kept: in the print.
      */
     addedRevision: integer("added_revision").notNull().default(0),
+    /** The plate's filament slot (from 1) this copy prints in. Null: its part's own (plate_parts.paint). */
+    slot: integer("slot"),
+    /** The print settings this copy changes, over the plate's. Null: none. */
+    settings: jsonb("settings").$type<ObjectSettings>(),
   },
   (t) => [uniqueIndex("plate_objects_plate_n").on(t.plateId, t.n), index("plate_objects_part").on(t.partId)],
 );

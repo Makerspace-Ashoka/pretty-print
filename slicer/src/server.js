@@ -249,6 +249,9 @@ const OUTPUT_RE = /^plates\/[\w.-]+\.3mf$/;
  *   transform   one matrix and a copy count: the slicer spreads them out
  *               (plates made before copies had their own spots).
  *
+ * With `transforms`, `each` (parallel to them) says what a copy has of its own: { filament } its base slot,
+ * { settings } process keys that win over the plate's for that copy alone.
+ *
  * Writes the sliced 3MF (G-code inside, what the printer is sent) to
  * `output` under the data dir and reports what the slicer predicted.
  */
@@ -283,13 +286,17 @@ async function slicePlate(body, job) {
     // Copies stacked on one spot have to be spread out, whatever the caller asked.
     const spread = arrange || copies.some((c, i) => c > 1 && !spots[i]);
     const chosen = body.extruder !== null && body.extruder !== undefined && plan.slot > 1 ? plan.slot : null;
-    // Each object's base slot and painted colours, in the slots really loaded.
-    const perObject = objects.map((o) => {
-      const base = remapPaint({ ...o.paint, colour: o.paint?.colour ?? { base: o.filament ?? 1, slots: {} } }, plan.slotOf, asked.length);
-      return chosen ? { paint: o.paint, filament: chosen } : base;
-    });
-    const slots = perObject.map((p) => p.filament);
-    const usedSlots = new Set(perObject.flatMap((p) => [p.filament, ...Object.keys(chosen ? {} : (p.paint?.colour?.slots ?? {})).map(Number)]));
+    // Each copy's base slot, painted colours (in the slots really loaded) and settings of its own.
+    const perCopy = objects.map((o, i) =>
+      Array.from({ length: copies[i] }, (_, k) => {
+        const own = (spots[i] && Array.isArray(o.each) ? o.each[k] : null) ?? {};
+        const settings = own.settings && typeof own.settings === "object" && !Array.isArray(own.settings) ? own.settings : undefined;
+        if (chosen) return { paint: o.paint, filament: chosen, settings };
+        const colour = { base: o.filament ?? 1, slots: {}, ...o.paint?.colour, ...(own.filament ? { base: own.filament } : {}) };
+        return { ...remapPaint({ ...o.paint, colour }, plan.slotOf, asked.length), settings };
+      }),
+    );
+    const usedSlots = new Set(perCopy.flat().flatMap((p) => [p.filament, ...Object.keys(chosen ? {} : (p.paint?.colour?.slots ?? {})).map(Number)]));
     const overrides = { ...(body.overrides && typeof body.overrides === "object" ? body.overrides : {}), ...plan.overrides };
     // What each part of the print is printed in names a requested slot: it moves with the slots (0 is each object's own).
     for (const key of FEATURE_FILAMENT_KEYS) {
@@ -308,8 +315,7 @@ async function slicePlate(body, job) {
         mesh,
         name: copies[i] > 1 ? `${o.name ?? `object ${i + 1}`} (${k + 1})` : o.name,
         transform: spots[i] ? spots[i][k] : o.transform,
-        paint: perObject[i].paint,
-        filament: slots[i],
+        ...perCopy[i][k],
       }));
     });
     const input = path.join(work, "plate-input.3mf");

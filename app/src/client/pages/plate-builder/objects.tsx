@@ -1,9 +1,11 @@
 import { AnimatePresence, motion } from "motion/react";
+import { Popover } from "radix-ui";
 import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 
 import { Badge } from "@client/ui/badge";
 import { Button, IconButton } from "@client/ui/button";
 import { useContextMenu, type MenuEntry, type MenuProps } from "@client/ui/context-menu";
+import { Reasons, SlotHeading } from "@client/ui/filament-slots";
 import { PartThumb, type Thumbable } from "@client/ui/part-thumb";
 import { PixelIcon } from "@client/ui/pixel/icons";
 import { Swatch } from "@client/ui/select";
@@ -20,14 +22,21 @@ export type ObjectRow = {
   n: number;
   /** How many copies the print asked for. */
   wanted: number;
-  /** The filament the print asked for: shown here, while the bed draws what it will print with. */
+  /** The filament it prints in (on a one-colour plate, the one the print asked for). */
   material: string;
   colourName: string;
   colourHex: string;
   thumb: Thumbable;
   /** The file's separate pieces, once known; only a file of two or more gets a list of them. */
   pieces?: PartPieces | null;
+  /** The filament box it prints in (from 1). */
+  slot: number;
+  /** How many print settings it has of its own. */
+  changed: number;
 };
+
+/** A filament box, as the colour menu of a row lists it. */
+export type RowBox = { slot: number; material: string; colourName: string; colourHex: string; colours?: readonly string[] | null; empty: boolean };
 
 type How = "only" | "toggle" | "range";
 
@@ -66,6 +75,9 @@ export function ObjectList({
   splitOff,
   draw,
   menuFor,
+  boxes = [],
+  boxWhy,
+  onBox,
 }: {
   rows: ObjectRow[];
   selected: ReadonlySet<string>;
@@ -81,6 +93,12 @@ export function ObjectList({
   draw?: (thumb: Thumbable) => void;
   /** The right-click menu for these copies. */
   menuFor?: (ids: string[]) => MenuEntry[];
+  /** The plate's filament boxes, slot 1 first: what a row's colour circle offers. */
+  boxes?: readonly RowBox[];
+  /** Why a copy can't print in a box, or null. */
+  boxWhy?: (id: string, slot: number) => string | null;
+  /** Print this one copy in a box. Missing: the circles only show the colour. */
+  onBox?: (id: string, slot: number) => void;
 }) {
   // Picked on the bed: bring its row into view.
   const list = useRef<HTMLUListElement>(null);
@@ -104,6 +122,9 @@ export function ObjectList({
             splitOff={splitOff}
             draw={draw}
             menuFor={menuFor}
+            boxes={boxes}
+            boxWhy={boxWhy}
+            onBox={onBox}
           />
         ))}
       </AnimatePresence>
@@ -121,6 +142,9 @@ function Row({
   splitOff,
   draw,
   menuFor,
+  boxes = [],
+  boxWhy,
+  onBox,
 }: {
   row: ObjectRow;
   selected: ReadonlySet<string>;
@@ -131,6 +155,9 @@ function Row({
   splitOff?: string | null;
   draw?: (thumb: Thumbable) => void;
   menuFor?: (ids: string[]) => MenuEntry[];
+  boxes?: readonly RowBox[];
+  boxWhy?: (id: string, slot: number) => string | null;
+  onBox?: (id: string, slot: number) => void;
 }) {
   const on = selected.has(row.id);
   const name = cleanName(row.name);
@@ -173,16 +200,24 @@ function Row({
         <span data-ghost className="pointer-events-none relative flex min-w-0 flex-1 items-center gap-3">
           <PartThumb part={row.thumb} size={40} draw={draw} className={on ? "bg-card" : ""} />
           <span className="min-w-0 flex-1">
-            <MiddleName name={name} className={`text-[0.9rem] font-semibold ${bad ? "text-back-deep" : "text-text"}`} />
-            <span className="flex min-w-0 items-center gap-1.5 text-[0.78rem] text-quiet">
-              <span className="flex min-w-0 items-center gap-1" title={`The print asked for ${row.colourName} ${row.material}`}>
-                <Swatch hex={row.colourHex} size={11} />
-                <span className="truncate">
-                  {row.colourName} {row.material}
+            <span className="flex min-w-0 items-center gap-1.5">
+              <MiddleName name={name} className={`min-w-0 text-[0.9rem] font-semibold ${bad ? "text-back-deep" : "text-text"}`} />
+              {row.changed > 0 && (
+                <span
+                  data-ghost-skip
+                  title={`${row.changed} print setting${row.changed === 1 ? "" : "s"} of its own`}
+                  className="flex-none rounded-full bg-flame-wash px-1.5 text-[0.66rem] font-bold uppercase leading-[1.5] tracking-[0.05em] text-flame-deep"
+                >
+                  Own
                 </span>
+              )}
+            </span>
+            <span className="flex min-w-0 items-center gap-1.5 text-[0.78rem] text-quiet">
+              <span className="min-w-0 truncate">
+                {row.colourName} {row.material}
               </span>
               <span aria-hidden>·</span>
-              <span className="tnum flex-none whitespace-nowrap">{row.wanted === 1 ? "1 copy wanted" : `${row.wanted} copies wanted`}</span>
+              <span className="tnum min-w-0 truncate">{row.wanted === 1 ? "1 copy wanted" : `${row.wanted} copies wanted`}</span>
               {pieces && (
                 <>
                   <span aria-hidden data-ghost-skip>·</span>
@@ -203,6 +238,7 @@ function Row({
             </span>
           </span>
         </span>
+        <ColourDot name={`${name}, copy ${row.n}`} row={row} boxes={boxes} why={boxWhy && ((slot) => boxWhy(row.id, slot))} onPick={onBox && ((slot) => onBox(row.id, slot))} />
         {bad ? (
           <span className="pointer-events-none relative">
             <Badge tone="back" size="s">
@@ -237,6 +273,76 @@ function Row({
         )}
       </AnimatePresence>
     </motion.li>
+  );
+}
+
+/** The colour a copy prints in, as a circle. A click lists the plate's filament boxes, to print it in another. */
+function ColourDot({ name, row, boxes, why, onPick }: { name: string; row: ObjectRow; boxes: readonly RowBox[]; why?: (slot: number) => string | null; onPick?: (slot: number) => void }) {
+  const [open, setOpen] = useState(false);
+  const now = boxes.find((b) => b.slot === row.slot && !b.empty);
+  const fill = now?.colours?.length ? now.colours : (now?.colourHex ?? row.colourHex);
+  const said = now ? `Prints in ${now.slot}: ${now.colourName} ${now.material}` : `${row.colourName} ${row.material}`;
+  if (!onPick || boxes.length === 0) {
+    return (
+      <span title={said} className="relative grid size-7 flex-none place-items-center">
+        <Swatch hex={fill} size={16} />
+      </span>
+    );
+  }
+  const list = open ? boxes.map((b) => ({ ...b, why: b.empty ? "Pick a filament for this box first." : b.slot === row.slot ? null : (why?.(b.slot) ?? null) })) : [];
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          aria-label={`Filament for ${name}. ${said}`}
+          title={`${said}. Click to change.`}
+          className="relative z-[1] grid size-7 flex-none cursor-pointer place-items-center rounded-full outline-none transition-colors hover:bg-text/[0.08] focus-visible:outline-3 focus-visible:outline-link data-[state=open]:bg-text/[0.08]"
+        >
+          <Swatch hex={fill} size={16} />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="end"
+          sideOffset={6}
+          collisionPadding={12}
+          aria-label={`Filament for ${name}`}
+          className="px px-card z-[60] flex w-[min(92vw,16rem)] flex-col gap-2 p-2.5 outline-none [--px-c:var(--color-ink)] [--px-d:4px] [--px-dc:var(--color-ink)] motion-safe:animate-[px-rise_140ms_ease-out]"
+        >
+          <SlotHeading>Print it in</SlotHeading>
+          <div role="radiogroup" aria-label="Filaments" className="flex flex-col gap-0.5">
+            {list.map((b) => {
+              const on = b.slot === row.slot;
+              return (
+                <button
+                  key={b.slot}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  aria-disabled={Boolean(b.why) || undefined}
+                  title={b.why ?? undefined}
+                  onClick={() => {
+                    if (b.why) return;
+                    onPick(b.slot);
+                    setOpen(false);
+                  }}
+                  className={`flex min-w-0 items-center gap-2 rounded-[7px_3px_6px_4px/4px_6px_3px_7px] px-2 py-1.5 text-left text-[0.86rem] outline-none transition-colors focus-visible:outline-3 focus-visible:outline-link ${
+                    b.why ? "cursor-not-allowed text-faint" : on ? "cursor-pointer bg-link-wash font-semibold text-link" : "cursor-pointer hover:bg-text/[0.06]"
+                  }`}
+                >
+                  <span className="tnum w-4 flex-none text-center text-[0.78rem] font-bold">{b.slot}</span>
+                  {b.empty ? <span aria-hidden className="size-4 flex-none rounded-full border-[1.5px] border-dashed border-faint" /> : <span className={`flex-none ${b.why ? "opacity-45" : ""}`}><Swatch hex={b.colours?.length ? b.colours : b.colourHex} size={16} /></span>}
+                  <span className="min-w-0 flex-1 truncate">{b.empty ? "Empty" : `${b.colourName} ${b.material}`}</span>
+                  {on && <PixelIcon name="check" size={11} className="flex-none" />}
+                </button>
+              );
+            })}
+          </div>
+          <Reasons reasons={[...new Set(list.flatMap((b) => (b.why && !b.empty ? [b.why] : [])))]} />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 

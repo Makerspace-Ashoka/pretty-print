@@ -460,9 +460,9 @@ export function removeInto(filaments: readonly PlateFilament[], used: readonly n
 }
 
 /** A part's paint with its colour slots renumbered through `to` (old slot to new, every slot in it). No colour of its own is slot 1's. */
-export function renumberPaint(paint: PartPaint, to: ReadonlyMap<number, number>): PartPaint {
+export function renumberPaint(paint: PartPaint, to: ReadonlyMap<number, number>, keepBase = false): PartPaint {
   if (!paint.colour && (to.get(1) ?? 1) === 1) return paint;
-  return { ...paint, colour: renumber(paint.colour ?? { base: 1, slots: {} }, to) };
+  return { ...paint, colour: renumber(paint.colour ?? { base: 1, slots: {} }, to, keepBase) };
 }
 
 /** Which slot prints walls, supports and the like, renumbered through `to`; 0 (each object's own) stays. */
@@ -471,13 +471,13 @@ export function renumberFeatures<T extends Partial<Record<string, number>>>(feat
   return Object.fromEntries(Object.entries(features).map(([k, n]) => [k, n ? (to.get(n) ?? n) : n])) as T;
 }
 
-/** A part's colour paint with every slot renumbered through `to`; slots it does not know are dropped. */
-function renumber(colour: ColourPaint, to: ReadonlyMap<number, number>): ColourPaint {
+/** A part's colour paint with every slot renumbered through `to`; slots it does not know are dropped, and its own slot's too unless `keepBase` (a copy on another slot shows them). */
+function renumber(colour: ColourPaint, to: ReadonlyMap<number, number>, keepBase = false): ColourPaint {
   const base = to.get(colour.base) ?? 1;
   const slots: Record<string, number[]> = {};
   for (const [slot, tris] of Object.entries(colour.slots)) {
     const now = to.get(Number(slot));
-    if (!now || now === base || tris.length === 0) continue;
+    if (!now || (now === base && !keepBase) || tris.length === 0) continue;
     slots[String(now)] = [...(slots[String(now)] ?? []), ...tris].sort((a, b) => a - b);
   }
   return { base, slots };
@@ -494,16 +494,18 @@ export function packFilaments(
   colour: boolean,
   /** Slots used other than by parts (walls or supports printed in one): kept too. */
   alsoUsed: readonly number[] = [],
+  /** Parts with copies on slots of their own (mixedParts): `alsoUsed` has every slot those print in. */
+  mixed: ReadonlySet<string> = new Set(),
 ): { filaments: PlateFilament[]; paints: Record<string, PartPaint>; slotMap: ReadonlyMap<number, number> } {
   const plain = (p: PartPaint): PartPaint => ({ enforce: p.enforce, block: p.block });
   if (!colour || filaments.length === 0) return { filaments: [filaments.find((f) => !isEmptyBox(f)) ?? filaments[0]].filter((f): f is PlateFilament => Boolean(f)), paints: Object.fromEntries(Object.entries(paints).map(([id, p]) => [id, plain(p)])), slotMap: new Map([[1, 1]]) };
-  const used = [...new Set([...plateSlotsUsed(Object.values(paints)), ...alsoUsed])].sort((a, b) => a - b).filter((s) => s >= 1 && s <= filaments.length && !isEmptyBox(filaments[s - 1]!));
+  const used = [...new Set([...plateSlotsUsed(Object.entries(paints).flatMap(([id, p]) => (mixed.has(id) ? [] : [p]))), ...alsoUsed])].sort((a, b) => a - b).filter((s) => s >= 1 && s <= filaments.length && !isEmptyBox(filaments[s - 1]!));
   const kept = used.length ? used : [1];
   const to = new Map(kept.map((slot, i) => [slot, i + 1]));
   return {
     slotMap: to,
     filaments: kept.map((slot) => filaments[slot - 1]!),
-    paints: Object.fromEntries(Object.entries(paints).map(([id, p]) => [id, { ...plain(p), colour: renumber(p.colour ?? { base: 1, slots: {} }, to) }])),
+    paints: Object.fromEntries(Object.entries(paints).map(([id, p]) => [id, { ...plain(p), colour: renumber(p.colour ?? { base: 1, slots: {} }, to, mixed.has(id)) }])),
   };
 }
 

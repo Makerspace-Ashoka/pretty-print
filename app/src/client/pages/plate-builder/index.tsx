@@ -190,7 +190,7 @@ function StartEdit({ plate, jobs, options, live, onReload }: { plate: PlateDetai
       const waiting = job.state === "active" && !part.rejected ? waitingNumbers(part) : [];
       const numbers = editNumbers(part.quantity, pp.objects, part.copies.map((c) => c.objectCode), waiting);
       known.push({ part, jobTitle: job.title, tab: key, pool: [...new Set([...numbers, ...waiting])] });
-      return [{ id: part.id, copies: numbers, paint: pp.paint, matrices: pp.objects.map((o) => o.matrix) }];
+      return [{ id: part.id, copies: numbers, paint: pp.paint, matrices: pp.objects.map((o) => o.matrix), each: pp.objects }];
     });
     return {
       plate,

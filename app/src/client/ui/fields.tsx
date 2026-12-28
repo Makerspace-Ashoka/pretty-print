@@ -89,7 +89,8 @@ export function NumberField({
   decimals = 0,
   className,
   compact,
-}: Common & { value: number; onChange: (n: number) => void; min?: number; max?: number; /** What − and + move by. */ step?: number; /** Places after the point that can be typed. */ decimals?: number; compact?: boolean }) {
+  mixed = false,
+}: Common & { /** It stands for several values that differ: the box says so until one is set. */ mixed?: boolean } & { value: number; onChange: (n: number) => void; min?: number; max?: number; /** What − and + move by. */ step?: number; /** Places after the point that can be typed. */ decimals?: number; compact?: boolean }) {
   const id = useId();
   const unit = 10 ** decimals;
   const fix = (n: number) => Math.round(n * unit) / unit;
@@ -118,7 +119,8 @@ export function NumberField({
           id={id}
           inputMode={decimals ? "decimal" : "numeric"}
           className="plain-number tnum w-full min-w-0 bg-transparent text-center font-semibold outline-none"
-          value={draft ?? value}
+          value={draft ?? (mixed ? "" : value)}
+          placeholder={mixed ? "Mixed" : undefined}
           onChange={(e) => type(e.target.value)}
           onBlur={() => {
             if (draft !== null) set(Number(draft));

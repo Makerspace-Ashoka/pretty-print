@@ -861,10 +861,11 @@ function PartCopies({
 
   /* ----- colour: the base slot, and a byte per triangle for the slots painted over it ----- */
 
-  const base = pose.paint.colour?.base ?? 1;
-  const colourMask = useMemo(() => colourToMask(pose.paint.colour, triangleCount), [pose.paint.colour, triangleCount]);
-  const bodyColour = slotColours[base - 1] ?? colour;
-  const bodyStops = slotColours[base - 1] ? (slotStops[base - 1] ?? null) : stops;
+  // Copies may each print in a slot of their own. While they share one, painting in it is no paint at all (it is
+  // the base); when they don't, every painted slot counts (0: no base), as it shows on the others.
+  const partBase = pose.paint.colour?.base ?? 1;
+  const base = copies.every((c) => c.pose.slot === pose.slot) ? pose.slot : 0;
+  const colourMask = useMemo(() => colourToMask(pose.paint.colour && { base, slots: pose.paint.colour.slots }, triangleCount), [pose.paint.colour, base, triangleCount]);
   const patches = useMemo(
     () => paintedSlots(colourMask).flatMap((slot) => {
       const shape = maskedTriangles(geometry, colourMask, slot);
@@ -883,9 +884,9 @@ function PartCopies({
     painting.current = false;
     const controls = get().controls as { enabled: boolean } | null;
     if (controls) controls.enabled = true;
-    if (stroking.current === "colour") onColour(maskToColour(colourMask, base));
+    if (stroking.current === "colour") onColour({ base: partBase, slots: maskToColour(colourMask, base).slots });
     else onPaint(maskToPaint(mask));
-  }, [get, mask, colourMask, base, onPaint, onColour]);
+  }, [get, mask, colourMask, base, partBase, onPaint, onColour]);
   useEffect(() => {
     window.addEventListener("pointerup", finish);
     window.addEventListener("pointercancel", finish);
@@ -896,7 +897,7 @@ function PartCopies({
   }, [finish]);
 
   // What this stroke paints, from the button that started it: left adds, Shift + left keeps off, right removes.
-  // Painting colour, left paints the brush's slot and right goes back to the part's own.
+  // Painting colour, left paints the brush's slot and right goes back to the object's own.
   const strokeValue = useRef(PAINT_ENFORCE);
   const startStroke = (event: { button: number; shiftKey: boolean }) => {
     stroking.current = tool === "colour" ? "colour" : "paint";
@@ -996,8 +997,8 @@ function PartCopies({
           <Thing
             key={id}
             placed={item}
-            colour={bodyColour}
-            stops={bodyStops}
+            colour={slotColours[item.pose.slot - 1] ?? colour}
+            stops={slotColours[item.pose.slot - 1] ? (slotStops[item.pose.slot - 1] ?? null) : stops}
             patches={patches.map((p) => ({ geometry: p.shape, colour: slotColours[p.slot - 1] ?? colour, stops: slotColours[p.slot - 1] ? slotStops[p.slot - 1] : stops }))}
             look={wrong.has(id) ? "wrong" : isPicked ? "picked" : "plain"}
             mode={tool ? "tool" : "drag"}

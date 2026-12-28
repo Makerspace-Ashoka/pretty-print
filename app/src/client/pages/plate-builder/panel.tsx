@@ -17,7 +17,7 @@ import { colourOf, filamentById, isFilamentId, type Colour } from "@shared/filam
 import { family } from "@shared/tray-match";
 import { colourLabel, hexOfColourId } from "@shared/profile-colours";
 import { hasNozzleChoice, mm, nozzleBlock, nozzleChoices, nozzleNoun, sameNozzleSize } from "@shared/nozzles";
-import { BED_TYPES, BRIM_MODES, INFILL_PATTERNS, IRONING_MODES, SEAM_AND_COLOUR_DEFAULTS, SUPPORT_STYLES, type PrintSettings } from "@shared/print-settings";
+import { BED_TYPES, BRIM_MODES, INFILL_PATTERNS, IRONING_MODES, SEAM_AND_COLOUR_DEFAULTS, SUPPORT_STYLES, effectiveSettings, type ObjectSettingKey, type ObjectSettings, type PrintSettings } from "@shared/print-settings";
 
 import { NozzleHeads, headsOf } from "../plate/nozzle-heads";
 import { ColourSettings, SeamSettings } from "./colour-settings";
@@ -52,6 +52,8 @@ const stylesFor = (kind: SupportKind) => SUPPORT_STYLES.filter((st) => st.tree =
 
 /** The slicers' own values where neither the plate nor its process profile says. */
 const FALLBACK = { supportStyle: "default", supportTopGap: 0.2, supportInterfaceLayers: 2, supportObjectGap: 0.35, ironing: "off" } as const;
+
+const SCARF_KEYS = ["scarf", "scarfConditional", "scarfLength", "scarfSteps", "scarfAngle", "scarfInnerWalls"] as const satisfies readonly ObjectSettingKey[];
 
 /** The plate's filament boxes, as the panel shows and changes them. The builder owns the list. */
 export type Boxes = {
@@ -117,6 +119,13 @@ type Props = {
   reach?: number[] | null;
   choices: Choices;
   onChoose: (next: Choices) => void;
+  /**
+   * Given, the panel changes the picked objects' own settings instead of the plate's: what each of them has of its
+   * own (none picked: an empty list). What only a whole plate can have is left out.
+   */
+  objects?: readonly ObjectSettings[];
+  /** Change these settings for the picked objects alone; undefined goes back to the plate's. */
+  onObjects?: (patch: ObjectSettings) => void;
   /** The filament boxes, under the printer. */
   boxes: Boxes;
   /** The plate's colour slots, slot 1 first, when it prints in more than one: its several-colour settings show. */
@@ -176,9 +185,10 @@ function useOpenRows() {
 
 /**
  * One fine-tune row: an icon, its name, and what it is set to now in a line, so the settings can be read
- * without opening it. A click opens it. "Edited" says it no longer matches the quality profile.
+ * without opening it. A click opens it. "Edited" says it no longer matches the quality profile; "Own" (`word`),
+ * that the objects picked have it of their own.
  */
-function Fold({ tone, icon, title, summary, edited, open, onToggle, children }: { tone: keyof typeof SECTION_TONE; icon: IconName; title: string; summary: string; edited?: boolean; open: boolean; onToggle: () => void; children: ReactNode }) {
+function Fold({ tone, icon, title, summary, edited, word = "Edited", open, onToggle, children }: { tone: keyof typeof SECTION_TONE; icon: IconName; title: string; summary: string; edited?: boolean; word?: string; open: boolean; onToggle: () => void; children: ReactNode }) {
   const id = useId();
   const t = SECTION_TONE[tone];
   return (
@@ -197,7 +207,7 @@ function Fold({ tone, icon, title, summary, edited, open, onToggle, children }: 
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="flex items-center gap-2">
               <span className="text-[0.92rem] font-bold leading-tight text-text">{title}</span>
-              {edited && <span className="rounded-full bg-flame-wash px-1.5 py-px text-[0.68rem] font-bold uppercase tracking-[0.05em] text-flame-deep">Edited</span>}
+              {edited && <span className="rounded-full bg-flame-wash px-1.5 py-px text-[0.68rem] font-bold uppercase tracking-[0.05em] text-flame-deep">{word}</span>}
             </span>
             <span className="truncate text-[0.8rem] leading-snug text-quiet">{summary}</span>
           </span>
@@ -227,7 +237,7 @@ function Fold({ tone, icon, title, summary, edited, open, onToggle, children }: 
 const labelOf = (list: ReadonlyArray<{ value: string; label: string }>, value: string | undefined) => list.find((o) => o.value === value)?.label ?? value ?? "";
 
 /** How one plate prints: the printer and the basics in view, the fine-tuning in rows that say what they are set to. */
-export function Panel({ options, material, colourHex, colourName, printerView, printerViews, pickNozzle, reach = null, choices: asGiven, onChoose, boxes, colourSlots, tower = null }: Props) {
+export function Panel({ options, material, colourHex, colourName, printerView, printerViews, pickNozzle, reach = null, choices: asGiven, onChoose, objects, onObjects, boxes, colourSlots, tower = null }: Props) {
   const toast = useToast();
   const printer = options.find((p) => p.code === asGiven.printerCode) ?? options[0]!;
   // A value no select offers (another printer's profile, an old plate's) shows as the nearest one it does, never blank.
@@ -247,8 +257,9 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
   }, [choices, asGiven, onChoose]);
 
   const set = (patch: Partial<Choices>) => onChoose({ ...choices, ...patch });
-  const setting = (patch: Partial<PrintSettings>) => set({ settings: { ...choices.settings, ...patch } });
-  const s = choices.settings;
+  // The picked objects' own settings go over the plate's; several that differ show as mixed.
+  const each = (objects ?? []).map((o) => effectiveSettings(choices.settings, o));
+  const s = each[0] ?? choices.settings;
   const sizes = nozzleSizesOf(printer, view);
   const size = choices.nozzle ?? printer.nozzle;
   // Where that size is: on a nozzle, or waiting in an H2C's rack.
@@ -267,12 +278,45 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
   // A fine-tune row is edited when it no longer matches the quality profile (the slicer's defaults stand in for unset values).
   const baseline = presetSettings(printer, choices.processPreset);
   const valueOf = (from: PrintSettings, k: keyof PrintSettings) => JSON.stringify(from[k] ?? (SEAM_AND_COLOUR_DEFAULTS as Partial<PrintSettings>)[k] ?? null);
-  const edited = (...keys: Array<keyof PrintSettings>) => printer.processes.length > 0 && keys.some((k) => valueOf(s, k) !== valueOf(baseline, k));
+  /** The picked objects have one of these of their own. */
+  const isOwn = (...keys: ObjectSettingKey[]) => Boolean(objects?.some((o) => keys.some((k) => o[k] !== undefined)));
+  const edited = (...keys: Array<keyof PrintSettings>) => objects ? isOwn(...(keys as ObjectSettingKey[])) : printer.processes.length > 0 && keys.some((k) => valueOf(s, k) !== valueOf(baseline, k));
   const scarf = s.scarf ?? SEAM_AND_COLOUR_DEFAULTS.scarf;
   // A value the plate leaves out is the profile's own; with neither, the slicer's.
   const own = <K extends keyof typeof FALLBACK>(k: K) => (s[k] ?? baseline[k] ?? FALLBACK[k]) as NonNullable<PrintSettings[K]>;
   const profileHeight = baseline.layerHeight ?? Number(parseProcess(choices.processPreset)?.height ?? 0.2);
   const layerHeight = s.layerHeight ?? profileHeight;
+  /** A setting as the panel shows it: what the settings leave out is the profile's, else the slicer's. */
+  const shown = (from: Partial<PrintSettings>, k: keyof PrintSettings) =>
+    from[k] ?? (k === "layerHeight" ? profileHeight : (baseline[k] ?? (FALLBACK as Partial<PrintSettings>)[k] ?? (SEAM_AND_COLOUR_DEFAULTS as Partial<PrintSettings>)[k]));
+  const setting = (patch: Partial<PrintSettings>) => {
+    if (!objects) return set({ settings: { ...choices.settings, ...patch } });
+    // Set to what the whole plate has: it follows the plate again.
+    onObjects?.(Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v === shown(choices.settings, k as ObjectSettingKey) ? undefined : v])) as ObjectSettings);
+  };
+  /** The picked objects do not agree on this. */
+  const mixed = (k: ObjectSettingKey) => each.some((o) => shown(o, k) !== shown(s, k));
+  /** A select's value and words, for one the picked objects may not agree on. */
+  const pick = <T,>(k: ObjectSettingKey, value: T) => (mixed(k) ? { value: null, placeholder: "Mixed" } : { value });
+  /** An object's setting, with a way back to the plate's once it has its own. The plate's settings are as they are. */
+  const mine = (keys: ObjectSettingKey[], field: ReactNode) =>
+    objects ? (
+      <div className="flex min-w-0 flex-col gap-1">
+        {field}
+        {isOwn(...keys) && (
+          <button
+            type="button"
+            onClick={() => onObjects?.(Object.fromEntries(keys.map((k) => [k, undefined])) as ObjectSettings)}
+            className="inline-flex cursor-pointer items-center gap-1.5 self-start text-[0.78rem] font-semibold text-link underline underline-offset-2"
+          >
+            <span aria-hidden className="size-2 flex-none rounded-full bg-flame" />
+            Use global
+          </button>
+        )}
+      </div>
+    ) : (
+      field
+    );
   // Off remembers nothing in the slicer, so the kind picked last stays here while supports are off.
   const [kindWhileOff, setKindWhileOff] = useState<SupportKind>("tree");
   const where = whereOf(s.support);
@@ -286,10 +330,18 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
     setting({ support: supportOf(nextWhere, nextKind), ...(fits ? {} : { supportStyle: "default" as const }) });
   };
   const ironing = own("ironing");
+  const word = objects ? "Own" : "Edited";
+
+  if (objects?.length === 0) return <p className="m-0 py-6 text-center text-[0.92rem] text-quiet">Select an object to change its settings.</p>;
 
   return (
     <div className="flex flex-col gap-4">
-      <Section tone="printer" title="Printer & filament">
+      {objects && (
+        <p className="m-0 text-[0.84rem] leading-snug text-quiet">
+          {objects.length === 1 ? "Changes apply to this object only." : `Changes apply to the ${objects.length} objects selected.`} Everything else follows Global.
+        </p>
+      )}
+      {!objects && <Section tone="printer" title="Printer & filament">
         <Select
           label="Printer"
           value={printer.code}
@@ -323,10 +375,10 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
           />
         )}
         <FilamentBoxes printer={printer} boxes={boxes} plateProfile={choices.filamentPreset} />
-      </Section>
+      </Section>}
 
       <Section tone="quality" title="Basics">
-        <Select
+        {!objects && <Select
           label="Quality"
           value={printer.processes.length === 0 ? null : custom ? CUSTOM : choices.processPreset}
           placeholder="None yet"
@@ -350,11 +402,12 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
               </>
             ) : undefined
           }
-        />
+        />}
         <div className="grid grid-cols-2 gap-x-3 gap-y-4">
-          <NumberField
+          {mine(["layerHeight"], <NumberField
             compact
             label="Layer height (mm)"
+            mixed={mixed("layerHeight")}
             value={layerHeight}
             min={0.04}
             max={0.6}
@@ -362,12 +415,12 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
             decimals={2}
             onChange={(n) => setting({ layerHeight: n })}
             hint={Math.abs(layerHeight - profileHeight) > 0.001 ? `Profile: ${profileHeight.toFixed(2)} mm` : undefined}
-          />
-          <NumberField compact label="Infill %" value={s.infillDensity} min={0} max={100} onChange={(infillDensity) => setting({ infillDensity })} />
-          <Select label="Supports" value={where} onChange={(w) => setSupport(w, kind)} options={SUPPORT_WHERE} />
+          />)}
+          {mine(["infillDensity"], <NumberField compact label="Infill %" mixed={mixed("infillDensity")} value={s.infillDensity} min={0} max={100} onChange={(infillDensity) => setting({ infillDensity })} />)}
+          {mine(["support"], <Select label="Supports" {...pick("support", where)} onChange={(w) => setSupport(w, kind)} options={SUPPORT_WHERE} />)}
           <Select
             label="Support type"
-            value={kind}
+            {...pick("support", kind)}
             disabled={where === "off"}
             onChange={(k) => (where === "off" ? setKindWhileOff(k) : setSupport(where, k))}
             options={SUPPORT_KINDS}
@@ -386,17 +439,18 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
             icon="layers"
             title="Walls & layers"
             summary={`${s.wallLoops} wall${s.wallLoops === 1 ? "" : "s"} · ${labelOf(INFILL_PATTERNS, s.infillPattern)} infill · ${s.topShells} top, ${s.bottomShells} bottom${ironing === "off" ? "" : " · ironed"}`}
+            word={word}
             edited={edited("wallLoops", "infillPattern", "topShells", "bottomShells", "ironing")}
             open={rows.isOpen("walls")}
             onToggle={() => rows.toggle("walls")}
           >
             <div className="grid grid-cols-2 gap-x-3 gap-y-4">
-              <NumberField compact label="Walls" value={s.wallLoops} min={1} max={12} onChange={(wallLoops) => setting({ wallLoops })} />
-              <Select label="Infill pattern" value={s.infillPattern} onChange={(infillPattern) => setting({ infillPattern })} options={[...INFILL_PATTERNS]} />
-              <NumberField compact label="Top layers" value={s.topShells} min={0} max={20} onChange={(topShells) => setting({ topShells })} />
-              <NumberField compact label="Bottom layers" value={s.bottomShells} min={0} max={20} onChange={(bottomShells) => setting({ bottomShells })} />
+              {mine(["wallLoops"], <NumberField compact label="Walls" mixed={mixed("wallLoops")} value={s.wallLoops} min={1} max={12} onChange={(wallLoops) => setting({ wallLoops })} />)}
+              {mine(["infillPattern"], <Select label="Infill pattern" {...pick("infillPattern", s.infillPattern)} onChange={(infillPattern) => setting({ infillPattern })} options={[...INFILL_PATTERNS]} />)}
+              {mine(["topShells"], <NumberField compact label="Top layers" mixed={mixed("topShells")} value={s.topShells} min={0} max={20} onChange={(topShells) => setting({ topShells })} />)}
+              {mine(["bottomShells"], <NumberField compact label="Bottom layers" mixed={mixed("bottomShells")} value={s.bottomShells} min={0} max={20} onChange={(bottomShells) => setting({ bottomShells })} />)}
             </div>
-            <Select label="Ironing" value={ironing} onChange={(v) => setting({ ironing: v })} options={[...IRONING_MODES]} hint={IRONING_MODES.find((m) => m.value === ironing)?.hint} />
+            {mine(["ironing"], <Select label="Ironing" {...pick("ironing", ironing)} onChange={(v) => setting({ ironing: v })} options={[...IRONING_MODES]} hint={IRONING_MODES.find((m) => m.value === ironing)?.hint} />)}
           </Fold>
 
           <Fold
@@ -408,25 +462,28 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
                 ? "Supports are off (Basics)"
                 : `${style.value === "default" ? `${kind === "tree" ? "Tree" : "Normal"}, default style` : style.label} · past ${s.supportAngle}° · ${s.supportBuildPlateOnly ? "from the bed only" : "anywhere"}`
             }
+            word={word}
             edited={edited("supportAngle", "supportBuildPlateOnly", "supportStyle", "supportTopGap", "supportInterfaceLayers", "supportObjectGap")}
             open={rows.isOpen("supports")}
             onToggle={() => rows.toggle("supports")}
           >
             {where === "off" && <p className="m-0 text-[0.8rem] leading-snug text-quiet">Supports are off. Turn them on in Basics; these apply then.</p>}
-            <Select label="Support style" value={style.value} onChange={(supportStyle) => setting({ supportStyle })} options={styles.map(({ value, label, hint }) => ({ value, label, hint }))} hint={style.hint} />
+            {mine(["supportStyle"], <Select label="Support style" {...pick("supportStyle", style.value)} onChange={(supportStyle) => setting({ supportStyle })} options={styles.map(({ value, label, hint }) => ({ value, label, hint }))} hint={style.hint} />)}
             <div className="grid grid-cols-2 gap-x-3 gap-y-4">
-              <NumberField compact label="Support angle °" value={s.supportAngle} min={0} max={90} onChange={(supportAngle) => setting({ supportAngle })} hint="Steeper overhangs get supports" />
-              <NumberField
+              {mine(["supportAngle"], <NumberField compact label="Support angle °" mixed={mixed("supportAngle")} value={s.supportAngle} min={0} max={90} onChange={(supportAngle) => setting({ supportAngle })} hint="Steeper overhangs get supports" />)}
+              {mine(["supportInterfaceLayers"], <NumberField
                 compact
+                mixed={mixed("supportInterfaceLayers")}
                 label="Interface layers"
                 value={own("supportInterfaceLayers")}
                 min={0}
                 max={10}
                 onChange={(supportInterfaceLayers) => setting({ supportInterfaceLayers })}
                 hint="Dense layers under the print"
-              />
-              <NumberField
+              />)}
+              {mine(["supportTopGap"], <NumberField
                 compact
+                mixed={mixed("supportTopGap")}
                 label="Top gap (mm)"
                 value={own("supportTopGap")}
                 min={0}
@@ -435,9 +492,10 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
                 decimals={2}
                 onChange={(supportTopGap) => setting({ supportTopGap })}
                 hint="Bigger snaps off easier"
-              />
-              <NumberField
+              />)}
+              {mine(["supportObjectGap"], <NumberField
                 compact
+                mixed={mixed("supportObjectGap")}
                 label="Side gap (mm)"
                 value={own("supportObjectGap")}
                 min={0}
@@ -446,9 +504,9 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
                 decimals={2}
                 onChange={(supportObjectGap) => setting({ supportObjectGap })}
                 hint="Space beside the walls"
-              />
+              />)}
             </div>
-            <Switch label="Supports only from the bed up" on={s.supportBuildPlateOnly} onChange={(supportBuildPlateOnly) => setting({ supportBuildPlateOnly })} />
+            {mine(["supportBuildPlateOnly"], <Switch label={`Supports only from the bed up${mixed("supportBuildPlateOnly") ? " (mixed)" : ""}`} on={s.supportBuildPlateOnly} onChange={(supportBuildPlateOnly) => setting({ supportBuildPlateOnly })} />)}
           </Fold>
 
           <Fold
@@ -456,20 +514,22 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
             icon="link"
             title="Seams"
             summary={scarf === "none" ? "Standard seam" : `Scarf seam on ${scarf === "all" ? "every wall" : "outer walls"}`}
-            edited={edited("scarf", "scarfConditional", "scarfLength", "scarfSteps", "scarfAngle", "scarfInnerWalls")}
+            word={word}
+            edited={edited(...SCARF_KEYS)}
             open={rows.isOpen("seams")}
             onToggle={() => rows.toggle("seams")}
           >
-            <SeamSettings s={s} setting={setting} />
+            {mine([...SCARF_KEYS], <SeamSettings s={s} setting={setting} mixed={mixed} />)}
           </Fold>
 
-          {colourSlots && colourSlots.length > 1 && (
+          {!objects && colourSlots && colourSlots.length > 1 && (
             <Fold
               tone="colours"
               icon="palette"
               title="Multi-colour"
               summary={`Prime tower ${(s.primeTower ?? SEAM_AND_COLOUR_DEFAULTS.primeTower) ? "on" : "off"}${(s.interlocking ?? SEAM_AND_COLOUR_DEFAULTS.interlocking) ? " · interlocking beams" : ""}`}
-              edited={edited("primeTower", "primeTowerWidth", "primeTowerBrim", "interlocking", "interlockingWidth", "interlockingDepth", "interlockingLayers", "featureFilaments")}
+              word={word}
+            edited={edited("primeTower", "primeTowerWidth", "primeTowerBrim", "interlocking", "interlockingWidth", "interlockingDepth", "interlockingLayers", "featureFilaments")}
               open={rows.isOpen("colours")}
               onToggle={() => rows.toggle("colours")}
             >
@@ -480,22 +540,23 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
           <Fold
             tone="adhesion"
             icon="plate"
-            title="Bed & sticking"
-            summary={`${choices.bedType} · brim ${labelOf(BRIM_MODES, s.brim).toLowerCase()}${s.raftLayers ? ` · ${s.raftLayers} raft layer${s.raftLayers === 1 ? "" : "s"}` : ""}`}
+            title={objects ? "Sticking to the bed" : "Bed & sticking"}
+            summary={`${objects ? "Brim" : `${choices.bedType} · brim`} ${labelOf(BRIM_MODES, s.brim).toLowerCase()}${s.raftLayers ? ` · ${s.raftLayers} raft layer${s.raftLayers === 1 ? "" : "s"}` : ""}`}
+            word={word}
             edited={edited("brim", "raftLayers")}
             open={rows.isOpen("bed")}
             onToggle={() => rows.toggle("bed")}
           >
-            <Select label="Bed sheet" value={choices.bedType} onChange={(bedType) => set({ bedType })} options={BED_TYPES.map((b) => ({ value: b, label: b }))} />
+            {!objects && <Select label="Bed sheet" value={choices.bedType} onChange={(bedType) => set({ bedType })} options={BED_TYPES.map((b) => ({ value: b, label: b }))} />}
             <div className="grid grid-cols-2 gap-x-3 gap-y-4">
-              <Select label="Brim" value={s.brim} onChange={(brim) => setting({ brim })} options={[...BRIM_MODES]} />
-              <NumberField compact label="Raft layers" value={s.raftLayers} min={0} max={10} onChange={(raftLayers) => setting({ raftLayers })} />
+              {mine(["brim"], <Select label="Brim" {...pick("brim", s.brim)} onChange={(brim) => setting({ brim })} options={[...BRIM_MODES]} />)}
+              {mine(["raftLayers"], <NumberField compact label="Raft layers" mixed={mixed("raftLayers")} value={s.raftLayers} min={0} max={10} onChange={(raftLayers) => setting({ raftLayers })} />)}
             </div>
           </Fold>
 
-          <Fold tone="note" icon="note" title="Note" summary={choices.notes.trim() ? choices.notes.trim() : "None"} open={rows.isOpen("note")} onToggle={() => rows.toggle("note")}>
+          {!objects && <Fold tone="note" icon="note" title="Note" summary={choices.notes.trim() ? choices.notes.trim() : "None"} open={rows.isOpen("note")} onToggle={() => rows.toggle("note")}>
             <TextArea label="Note to yourself" optional rows={2} maxLength={1000} value={choices.notes} onChange={(e) => set({ notes: e.target.value })} />
-          </Fold>
+          </Fold>}
         </div>
       </section>
     </div>

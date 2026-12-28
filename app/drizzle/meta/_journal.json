@@ -225,6 +225,13 @@
       "when": 1798374230849,
       "tag": "0031_parallel_rage",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798444213503,
+      "tag": "0032_object_settings",
+      "breakpoints": true
     }
   ]
 }

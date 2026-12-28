@@ -49,11 +49,19 @@ export function plateSlotsUsed(paints: ReadonlyArray<PartPaint>): number[] {
   return [...new Set(paints.flatMap((p) => slotsUsed(p.colour)))].sort((a, b) => a - b);
 }
 
-/** A part's colour paint with slots outside 1..count dropped and the base kept in range. */
-export function clampColour(colour: ColourPaint | undefined, count: number): ColourPaint | undefined {
+/** A part's colour as one copy prints it: on the copy's own slot, when it has one. */
+export function colourOfCopy(colour: ColourPaint | undefined, slot: number | null | undefined): ColourPaint | undefined {
+  return slot && slot !== (colour?.base ?? 1) ? { base: slot, slots: colour?.slots ?? {} } : colour;
+}
+
+/**
+ * A part's colour paint with slots outside 1..count dropped and the base kept in range. Triangles painted in the
+ * base itself say nothing and go too, unless `keepBase`: a copy on another slot shows them.
+ */
+export function clampColour(colour: ColourPaint | undefined, count: number, keepBase = false): ColourPaint | undefined {
   if (!colour) return undefined;
   const base = colour.base >= 1 && colour.base <= count ? colour.base : 1;
-  const slots = Object.fromEntries(Object.entries(colour.slots).filter(([slot, tris]) => Number(slot) >= 1 && Number(slot) <= count && Number(slot) !== base && tris.length > 0));
+  const slots = Object.fromEntries(Object.entries(colour.slots).filter(([slot, tris]) => Number(slot) >= 1 && Number(slot) <= count && (keepBase || Number(slot) !== base) && tris.length > 0));
   return { base, slots };
 }
 

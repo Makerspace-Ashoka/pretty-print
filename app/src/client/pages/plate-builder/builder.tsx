@@ -53,8 +53,8 @@ import { groupByFilament } from "@shared/progress";
 import { canSlice } from "@shared/roles";
 import { DEFAULT_PLATE_NAME, PLATE_NAME_MAX, stemOf, tidyPlateName } from "@shared/plate-name";
 import { sliceFailure } from "@shared/slice-words";
-import { plateSlotsUsed, slotsUsed } from "@shared/plate-filaments";
-import { FEATURE_FILAMENTS, type PrintSettings } from "@shared/print-settings";
+import { colourOfCopy, slotsUsed } from "@shared/plate-filaments";
+import { FEATURE_FILAMENTS, SEAM_AND_COLOUR_DEFAULTS, effectiveSettings, towerClash, type PrintSettings } from "@shared/print-settings";
 import { loadModel } from "@shared/geometry/load";
 import { EMPTY_PAINT, type SupportPaint } from "@shared/geometry/paint";
 import { matrixOf } from "@shared/geometry/placement";
@@ -62,7 +62,7 @@ import { plateReach } from "@shared/geometry/reach";
 import type { Quat, Vec2, Vec3 } from "@shared/geometry/types";
 
 import { keptKey, loadKept, saveKept } from "./kept-filaments";
-import { bestFilament, loadRemembered, modelColour, mustPickFilament, saveRemembered, startChoices, type Choices, type Printer } from "./choices";
+import { bestFilament, loadRemembered, modelColour, mustPickFilament, parseProcess, presetSettings, saveRemembered, startChoices, type Choices, type Printer } from "./choices";
 import { keepTowerOnBed, towerBox, towerHits } from "./prime-tower";
 import {
   boxBlock,
@@ -96,13 +96,12 @@ import {
   spoolsOf,
   startOneFilament,
   startPalette,
-  withBase,
   type Spool,
 } from "./filaments";
 import { cloneNumber, isExtra, orderCopies, waitingNumbers } from "./copies";
 import { useHistory } from "./use-history";
 import { bedMenu, keyWords, objectMenu } from "./menus";
-import { TROUBLE_WORD, addCopies, arranged, cloneCopies, copyId, fromMatrix, mapPaint, misfits, moveTo, offBed, partsOn, patchPaint, placeAll, refit, removeCopies, rescale, setPaint, settle, splitLayout, startLayout, tidy, troubles, turn, whyNot, type Layout, type Models, type StartPart } from "./layout";
+import { TROUBLE_WORD, addCopies, arranged, cloneCopies, copyId, fromMatrix, misfits, mixedParts, moveTo, offBed, partsOn, patchOwn, patchPaint, placeAll, plainLayout, refit, removeCopies, renumberLayout, rescale, roomiest, setSlot, settle, slotOf, slotsOn, splitLayout, startLayout, tidy, troubles, turn, whyNot, type Layout, type Models, type Placed, type StartPart } from "./layout";
 import { ObjectList, rowGhosts, type ObjectRow } from "./objects";
 import { Panel, type BoxSpool } from "./panel";
 import { Picker, type Offer, type Pick } from "./picker";
@@ -337,7 +336,9 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
         // Each part of a new plate starts on the slot of the spool nearest its colour.
         const base = opening[t.key]?.base ?? {};
         const moved = opening[t.key]?.slotMap;
-        return [t.key, startLayout(t.parts.map((p) => (base[p.id] && !p.paint ? { ...p, paint: { ...EMPTY_PAINT, colour: { base: base[p.id]!, slots: {} } } } : moved ? { ...p, paint: renumberPaint(p.paint ?? EMPTY_PAINT, moved) } : p)))];
+        const first = startLayout(t.parts.map((p) => (base[p.id] && !p.paint ? { ...p, paint: { ...EMPTY_PAINT, colour: { base: base[p.id]!, slots: {} } } } : p)));
+        // Only a saved plate's boxes move, and those start no part anywhere (`base` is empty).
+        return [t.key, moved ? renumberLayout(first, moved) : first];
       }),
     ),
   );
@@ -350,6 +351,14 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
   // Spots for copies without one, once a tab's models have all loaded (or the one holding it up is removed).
   useEffect(() => replaceAll((l, key) => settle(l, models, bedOf(key))), [loaded, layouts, replaceAll]);
 
+  /** Why these objects' own settings can't print beside the prime tower, or null (one colour, or no tower: anything goes). */
+  function towerWhy(key: string, placed: Placed[], trouble: ReturnType<typeof troubles>): string | null {
+    const { settings, processPreset } = choices[key]!;
+    if (coloursOf(key) < 2 || !(settings.primeTower ?? SEAM_AND_COLOUR_DEFAULTS.primeTower)) return null;
+    const off = offBed(trouble);
+    const list = placed.filter((p) => !off.has(p.copy.id)).map((p) => effectiveSettings(settings, p.copy.own));
+    return towerClash(list, presetSettings(printerOf(key), processPreset).layerHeight ?? Number(parseProcess(processPreset)?.height ?? 0.2));
+  }
   const checks = useMemo(
     () =>
       Object.fromEntries(
@@ -358,10 +367,10 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
           const trouble = troubles(placed, bedOf(t.key));
           // Which nozzles reach every object (an H2C's left-only strip); null when any can.
           const reach = plateReach(placed.map((p) => p.transform.world), bedOf(t.key));
-          return [t.key, { placed, trouble, reach, advice: whyNot(trouble, printerOf(t.key).name) }];
+          return [t.key, { placed, trouble, reach, advice: whyNot(trouble, printerOf(t.key).name) ?? towerWhy(t.key, placed, trouble) }];
         }),
       ),
-    [layouts, loaded, choices, tabs],
+    [layouts, loaded, choices, tabs, filaments],
   );
 
   /** What is saved and sliced: the copies wholly on the bed. The ones off it stay in the builder, beside the plate. */
@@ -404,6 +413,8 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
 
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [tool, setTool] = useState<Tool | null>(null);
+  /** Whose print settings the panel changes: the whole plate's, or only the picked objects'. */
+  const [scope, setScope] = useState<"global" | "object">("global");
   const ids = useMemo(() => new Set(layout.copies.map((c) => c.id)), [layout]);
   // Undo can take a picked object away.
   const picked = useMemo(() => new Set([...selected].filter((id) => ids.has(id))), [selected, ids]);
@@ -417,8 +428,8 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     if (isPaintTool(tool)) paintFrom.current = depth(tab);
     // Painting colour starts with a brush of another colour than the object's own, if the plate has one.
     if (tool === "colour") {
-      const partId = layout.copies.find((c) => picked.has(c.id))?.partId;
-      const base = (partId && layout.paint[partId]?.colour?.base) || 1;
+      const copy = layout.copies.find((c) => picked.has(c.id));
+      const base = copy ? slotOf(layout, copy) : 1;
       const other = (filaments[tab] ?? []).findIndex((_, i) => i + 1 !== base && !boxWhy(i + 1)) + 1;
       setBrush(other || base);
     }
@@ -435,18 +446,11 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     const spool = spoolsHere(tab).find((sp) => fromSpool(f, sp));
     return `${f.material} · ${f.colourName}${spool ? ` (${spool.place})` : ""}`;
   };
-  /** The parts of the objects picked. */
-  const pickedParts = () => [...new Set(layout.copies.filter((c) => picked.has(c.id)).map((c) => c.partId))];
-
   /** A slot of the plate clicked in the strip: the brush's colour, or the picked objects' own. */
   const applySlot = (slot: number) => {
     if (tool === "colour") return setBrush(slot);
-    const parts = pickedParts();
-    if (parts.length === 0) return toast.note("Pick objects first, then click a colour for them.");
-    change(tab, (l) => parts.reduce((acc, id) => (acc.paint[id] ? setPaint(acc, id, withBase(acc.paint[id]!, slot)) : acc), l));
-    // Copies share their part's colours, picked or not.
-    const twins = layout.copies.filter((c) => parts.includes(c.partId) && !picked.has(c.id)).length;
-    if (twins) toast.note(`${twins === 1 ? "Another copy" : `${twins} other copies`} of ${parts.length === 1 ? "that part" : "those parts"} changed too: copies share their colours.`);
+    if (picked.size === 0) return toast.note("Pick objects first, then click a colour for them.");
+    change(tab, (l) => setSlot(l, picked, slot));
   };
 
   /* ----- the filament boxes: the colours a plate prints and paints in ----- */
@@ -463,7 +467,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
   /** This tab's printer as it is now, with what is loaded on it. */
   const loadedHere = () => freshOptions?.find((p) => p.code === printer.code) ?? printer;
   /** The boxes a tab's plate uses now (from 1): its objects' colours, and its walls', supports' or tower's. */
-  const usedOf = (key: string) => [...new Set([...plateSlotsUsed(Object.values(layouts[key]!.paint)), ...featureSlots(choices[key]!.settings)])].sort((a, b) => a - b);
+  const usedOf = (key: string) => [...new Set([...slotsOn(layouts[key]!), ...featureSlots(choices[key]!.settings)])].sort((a, b) => a - b);
 
   /**
    * Why a box can't be painted with or given to objects now, or null when it can: nothing is chosen for it yet,
@@ -474,6 +478,11 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     const used = usedOf(tab);
     if (used.includes(slot) && list[slot - 1] && !isEmptyBox(list[slot - 1]!)) return null;
     return boxBlock(list, used, slot, singleHere, whereOn(printer));
+  };
+  /** Why this object can't print in box `slot`, or null when it can: as boxWhy, by what the plate would use once it does. */
+  const boxWhyFor = (id: string, slot: number): string | null => {
+    const after = setSlot(layout, new Set([id]), slot);
+    return boxBlock(filaments[tab] ?? [], [...slotsOn(after), ...featureSlots(choices[tab]!.settings)], slot, singleHere, whereOn(printer));
   };
   /** A box clicked in the paint bar. */
   const pickBox = (slot: number) => {
@@ -529,7 +538,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     }
     setFilamentsOf(key, out);
     if (moved) {
-      remap(key, (l) => mapPaint(l, (p) => renumberPaint(p, slotMap)));
+      remap(key, (l) => renumberLayout(l, slotMap));
       if (key === tab) setBrush((b) => slotMap.get(b) ?? b);
     }
     const head = out[0];
@@ -624,8 +633,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
   };
   /** What prints in box `slot` ("2 objects", "the supports"), or [] when nothing does. */
   const usesOfBox = (slot: number): string[] => {
-    const parts = new Set(Object.entries(layout.paint).flatMap(([id, p]) => (slotsUsed(p.colour).includes(slot) ? [id] : [])));
-    const objects = layout.copies.filter((c) => parts.has(c.partId)).length;
+    const objects = layout.copies.filter((c) => slotsUsed(colourOfCopy(layout.paint[c.partId]?.colour, slotOf(layout, c))).includes(slot)).length;
     const features = FEATURE_FILAMENTS.filter((f) => choices[tab]!.settings.featureFilaments?.[f.key] === slot).map((f) => `the ${f.label.toLowerCase()}`);
     return [...(objects ? [objects === 1 ? "1 object" : `${objects} objects`] : []), ...features];
   };
@@ -638,7 +646,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     const list = filaments[tab] ?? [];
     if (removeWhy(slot) || into === slot || !list[into - 1]) return;
     const { filaments: rest, slotMap } = removeBox(list, slot, into);
-    remap(tab, (l) => mapPaint(l, (p) => renumberPaint(p, slotMap)));
+    remap(tab, (l) => renumberLayout(l, slotMap));
     setBrush((b) => slotMap.get(b) ?? 1);
     setChoices((all) => {
       const c = all[tab]!;
@@ -785,7 +793,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
         printerCode: choices[key]!.printerCode,
         rotate: turnToFit,
         spacing,
-        settings: choices[key]!.settings,
+        settings: roomiest(choices[key]!.settings, items.map((p) => p.copy.own)),
         objects: items.map((p) => ({ key: p.copy.id, partId: p.copy.partId, matrix: matrixOf(p.transform) })),
       };
       const result = await arrangePlate(input);
@@ -966,8 +974,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
   const toOneColour = (key: string, to: Printer, next: Choices, quiet = false) => {
     const t = tabs.find((x) => x.key === key)!;
     const l = layouts[key]!;
-    const painted = Object.values(l.paint).some((p) => p.colour && (p.colour.base !== 1 || Object.values(p.colour.slots).some((tris) => tris.length > 0)));
-    const plain = (layout: Layout) => mapPaint(layout, (p) => (p.colour ? { enforce: p.enforce, block: p.block } : p));
+    const painted = slotsOn(l).some((slot) => slot !== 1);
     const loaded = freshOptions?.find((p) => p.code === to.code) ?? to;
     const partIds = Object.keys(l.paint);
     const groups = groupByFilament(partIds.flatMap((id) => {
@@ -979,7 +986,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     if (groups.length <= 1) {
       const g = groups[0] ?? { material: t.material, colourName: t.colourName };
       // Not a step to undo, like the bed changing with the printer.
-      replace(key, plain);
+      replace(key, plainLayout);
       setTabs((all) => all.map((x) => (x.key === key ? { ...x, merged: false, colourName: g.colourName, colourHex: colourOf(g.material, g.colourName)?.hex ?? x.colourHex } : x)));
       setFilamentsOf(key, [one(g)]);
       if (painted && !quiet) toast.note(`The ${to.name} prints one colour per plate, so the colours painted on this plate were dropped.`);
@@ -992,7 +999,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
       for (let n = 2; i > 0 && taken.has(newKey); n += 1) newKey = `${g.key} (${n})`;
       taken.add(newKey);
       const ids = new Set(g.parts.map((p) => p.id));
-      const layout: Layout = plain({ paint: Object.fromEntries(Object.entries(l.paint).filter(([id]) => ids.has(id))), copies: l.copies.filter((c) => ids.has(c.partId)) });
+      const layout: Layout = plainLayout({ paint: Object.fromEntries(Object.entries(l.paint).filter(([id]) => ids.has(id))), copies: l.copies.filter((c) => ids.has(c.partId)) });
       return { key: newKey, group: g, layout, ids };
     });
     for (const m of made) put(m.key, m.layout);
@@ -1279,11 +1286,14 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     const c = choices[key]!;
     const list = filaments[key]?.length ? filaments[key]! : [startOneFilament(printerOf(key), t.material, t.colourName, t.colourHex, c.filamentPreset)];
     const synced = list.map((f, i) => (i === 0 ? { ...f, profile: c.filamentPreset || f.profile, spoolColourId: c.spoolColourId ?? null } : f));
-    return packFilaments(synced, paintOnBed(key), paintsColour(key), featureSlots(c.settings));
+    // Copies on slots of their own keep those boxes too, whether or not their part is on them.
+    const bed: Layout = { paint: paintOnBed(key), copies: onBed(key).map((p) => p.copy) };
+    return packFilaments(synced, bed.paint, paintsColour(key), [...slotsOn(bed), ...featureSlots(c.settings)], mixedParts(bed));
   };
   /** How many colours a tab's plate prints in: what its parts use, and what its walls, supports or tower use. */
-  const coloursOf = (key: string) =>
-    paintsColour(key) ? new Set([...plateSlotsUsed(Object.values(layouts[key]!.paint)), ...featureSlots(choices[key]!.settings)].filter((n) => n <= (filaments[key]?.length ?? 1))).size : 1;
+  function coloursOf(key: string) {
+    return paintsColour(key) ? new Set([...slotsOn(layouts[key]!), ...featureSlots(choices[key]!.settings)].filter((n) => n <= (filaments[key]?.length ?? 1))).size : 1;
+  }
   /** The prime tower of a tab's plate, when it prints in several colours. */
   const towerOf = (key: string) => towerBox(choices[key]!.settings, bedOf(key), coloursOf(key), choices[key]!.processPreset);
   /**
@@ -1319,9 +1329,12 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
       notes: c.notes,
       // The job's own copies first, then the extra ones (numbered past the quantity), and how many are extra.
       parts: Object.keys(paintOnBed(key)).map((partId) => {
-        const mine = items.filter((p) => p.copy.partId === partId).map((p) => ({ n: p.copy.n, matrix: matrixOf(p.transform) }));
+        const mine = items.filter((p) => p.copy.partId === partId).map((p) => ({ n: p.copy.n, matrix: matrixOf(p.transform), slot: packed.slotMap.get(p.pose.slot) ?? null, settings: p.copy.own ?? null }));
         const { ordered, extras } = orderCopies(mine, partOf(partId)?.quantity ?? Infinity);
-        return { partId, paint: packed.paints[partId] ?? l.paint[partId]!, matrices: ordered.map((c) => c.matrix), extras };
+        const paint = packed.paints[partId] ?? l.paint[partId]!;
+        // What each copy has of its own: a slot other than its part's, and settings.
+        const each = ordered.map(({ slot, settings }) => ({ slot: paint.colour && slot !== paint.colour.base ? slot : null, settings }));
+        return { partId, paint, matrices: ordered.map((c) => c.matrix), extras, ...(each.some((own) => own.slot || own.settings) ? { each } : {}) };
       }),
     };
   };
@@ -1330,7 +1343,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
   const keepPicture = (code: string, key: string) => {
     const slots = paintsColour(key) ? slotColoursOf(key) : [];
     const items = onBed(key).map((p) => {
-      const colour = p.pose.paint.colour;
+      const colour = slots.length ? colourOfCopy(p.pose.paint.colour, p.pose.slot) : undefined;
       return { model: p.model, colour: (colour && slots[colour.base - 1]) || colourOn(key), matrix: matrixOf(p.transform), ...(colour && slots.length ? { painted: { slots, colour } } : {}) };
     });
     return Promise.all([
@@ -1513,9 +1526,9 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
   const rows: ObjectRow[] = layout.copies.flatMap((c) => {
     const part = partOf(c.partId);
     // On a plate of several colours, the colour it prints in; else the one it asked for.
-    const base = colourHere ? filaments[tab]?.[(layout.paint[c.partId]?.colour?.base ?? 1) - 1] : undefined;
+    const base = colourHere ? filaments[tab]?.[slotOf(layout, c) - 1] : undefined;
     return part
-      ? [{ id: c.id, name: part.modelName, partCode: part.code, n: c.n, wanted: part.quantity, material: part.material, colourName: base?.colourName ?? part.colourName, colourHex: base?.colourHex ?? part.colourHex, thumb: thumbOf(part), pieces: piecesOf(c.partId) }]
+      ? [{ id: c.id, name: part.modelName, partCode: part.code, n: c.n, wanted: part.quantity, material: part.material, colourName: base?.colourName ?? part.colourName, colourHex: base?.colourHex ?? part.colourHex, thumb: thumbOf(part), pieces: piecesOf(c.partId), slot: slotOf(layout, c), changed: Object.keys(c.own ?? {}).length }]
       : [];
   });
   const draw = useCallback(
@@ -1884,7 +1897,12 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
                   change(tab, (l) => patchPaint(l, partId, paint));
                   // Paint does nothing while supports are off.
                   const c = choices[tab]!;
-                  if (paint.enforce.length && c.settings.support === "off") setChoices((all) => ({ ...all, [tab]: { ...c, settings: { ...c.settings, support: "painted" } } }));
+                  if (!paint.enforce.length) return;
+                  // An object that turned them off for itself gets painted ones of its own.
+                  const offHere = new Set(layout.copies.filter((x) => picked.has(x.id) && x.own?.support === "off").map((x) => x.id));
+                  if (offHere.size) return change(tab, (l) => patchOwn(l, offHere, { support: "painted" }, c.settings));
+                  const all = layout.copies.filter((x) => x.partId === partId);
+                  if (c.settings.support === "off" && !all.every((x) => x.own?.support)) setChoices((all) => ({ ...all, [tab]: { ...c, settings: { ...c.settings, support: "painted" } } }));
                 }}
                 menuFor={menuFor}
                 tower={
@@ -1935,6 +1953,9 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
                   splitOff={splitOff}
                   draw={draw}
                   menuFor={menuFor}
+                  boxes={(filaments[tab] ?? []).map((f, i) => ({ slot: i + 1, material: f.material, colourName: f.colourName, colourHex: f.colourHex, colours: boxGradient(f, spoolsHere(tab)), empty: isEmptyBox(f) }))}
+                  boxWhy={boxWhyFor}
+                  onBox={view === "edit" && !locked ? (id, slot) => change(tab, (l) => setSlot(l, new Set([id]), slot)) : undefined}
                 />
               </div>
             ) : (
@@ -1956,8 +1977,22 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
           </Card>
 
           <Card className="p-4">
-            <h2 className="mb-3 text-[1rem] font-bold">{several ? `${label(tab)} plate` : "Print settings"}</h2>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+              <h2 className="text-[1rem] font-bold">{several ? `${label(tab)} plate` : "Print settings"}</h2>
+              <Tabs
+                size="s"
+                label="What the settings are for"
+                value={scope}
+                onChange={setScope}
+                items={[
+                  { value: "global", label: "Global" },
+                  { value: "object", label: "Object" },
+                ]}
+              />
+            </div>
             <Panel
+              objects={scope === "object" ? layout.copies.filter((c) => picked.has(c.id)).map((c) => c.own ?? {}) : undefined}
+              onObjects={(patch) => change(tab, (l) => patchOwn(l, picked, patch, choices[tab]!.settings), `own ${Object.keys(patch).join()} ${[...picked].join()}`)}
               options={options}
               // Slot 1's material: on a plate of several kinds, the profile picked here is slot 1's.
               material={filaments[tab]?.[0]?.material || here.material}

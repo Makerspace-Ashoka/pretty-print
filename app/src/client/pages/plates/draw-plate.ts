@@ -2,6 +2,7 @@ import { request } from "@client/lib/api";
 import { drawPlate, drawPrinterPicture } from "@client/three/picture";
 import type { ColourPaint, PlateDetail } from "@shared/api";
 import { loadModel } from "@shared/geometry/load";
+import { colourOfCopy } from "@shared/plate-filaments";
 import type { LoadedModel } from "@shared/geometry/types";
 
 /**
@@ -19,8 +20,11 @@ export async function thingsOn(plate: Pick<PlateDetail, "parts"> & Partial<Pick<
   const groups = await Promise.all(plate.parts.map(async (part) => ({ part, model: await loadModel(part.meshUrl, "stl") })));
   return groups.flatMap(({ part, model }) => {
     const colour = slots.length ? part.paint.colour : undefined;
-    const base = colour ? slots[colour.base - 1] : undefined;
-    return part.objects.map((o) => ({ key: o.id, partId: part.partId, model, colour: base ?? part.colourHex, matrix: o.matrix, ...(colour ? { painted: { slots, colour } } : {}) }));
+    return part.objects.map((o) => {
+      // A copy on a slot of its own is drawn in that one.
+      const mine = slots.length ? colourOfCopy(colour, o.slot) : undefined;
+      return { key: o.id, partId: part.partId, model, colour: (mine && slots[mine.base - 1]) ?? part.colourHex, matrix: o.matrix, ...(mine ? { painted: { slots, colour: mine } } : {}) };
+    });
   });
 }
 

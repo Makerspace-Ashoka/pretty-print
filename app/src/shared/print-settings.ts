@@ -154,8 +154,76 @@ export const DEFAULT_SETTINGS: PrintSettings = {
   raftLayers: 0,
 };
 
+/** The settings an object on a plate may have of its own. The rest (nozzle, filaments, bed, prime tower…) are the whole plate's. */
+export const OBJECT_SETTING_KEYS = [
+  "layerHeight",
+  "wallLoops",
+  "topShells",
+  "bottomShells",
+  "infillDensity",
+  "infillPattern",
+  "ironing",
+  "support",
+  "supportAngle",
+  "supportBuildPlateOnly",
+  "supportStyle",
+  "supportTopGap",
+  "supportInterfaceLayers",
+  "supportObjectGap",
+  "brim",
+  "brimWidth",
+  "raftLayers",
+  "scarf",
+  "scarfConditional",
+  "scarfAngle",
+  "scarfLength",
+  "scarfSteps",
+  "scarfInnerWalls",
+] as const satisfies ReadonlyArray<keyof PrintSettings>;
+export type ObjectSettingKey = (typeof OBJECT_SETTING_KEYS)[number];
+
+/** What one object changes: only the settings it has of its own. Whatever is missing follows the plate's. */
+export const ObjectSettingsSchema = PrintSettingsSchema.pick(Object.fromEntries(OBJECT_SETTING_KEYS.map((k) => [k, true])) as Record<ObjectSettingKey, true>).partial().strict();
+export type ObjectSettings = z.infer<typeof ObjectSettingsSchema>;
+
+/** An object's own settings with nothing empty in them, or null when it has none. */
+export function tidyOwn(own: ObjectSettings | null | undefined): ObjectSettings | null {
+  const kept = Object.entries(own ?? {}).filter(([, v]) => v !== undefined);
+  return kept.length ? (Object.fromEntries(kept) as ObjectSettings) : null;
+}
+
+/** What an object prints with: the plate's settings, its own over them. */
+export function effectiveSettings(plate: PrintSettings, own: ObjectSettings | null | undefined): PrintSettings {
+  const all: PrintSettings = { ...plate, ...tidyOwn(own) };
+  // The support style came from one and the kind (normal or tree) from the other, and they don't go together: the slicer picks.
+  const style = SUPPORT_STYLES.find((st) => st.value === all.supportStyle);
+  const tree = all.support === "tree" || all.support === "painted-tree";
+  return own && all.support !== "off" && style && style.tree !== null && style.tree !== tree ? { ...all, supportStyle: "default" } : all;
+}
+
+/** An object's own settings → the process keys written on it, which win over the plate's. Null when it has none. */
+export function objectOverrides(plate: PrintSettings, own: ObjectSettings | null | undefined): Record<string, string> | null {
+  const mine = tidyOwn(own);
+  if (!mine) return null;
+  const { supportStyle } = effectiveSettings(plate, mine);
+  return bambuKeys(supportStyle === plate.supportStyle ? mine : { ...mine, supportStyle });
+}
+
+/**
+ * Why these objects can't share a plate with a prime tower, or null when they can: the tower grows with every
+ * object at once, so the slicers want one layer height and one raft for all of them. `profileHeight` is what
+ * an object with no layer height set prints in.
+ */
+export function towerClash(objects: ReadonlyArray<PrintSettings>, profileHeight: number): string | null {
+  const several = (list: number[]) => new Set(list.map(round)).size > 1;
+  const what = several(objects.map((s) => s.layerHeight ?? profileHeight)) ? "layer height" : several(objects.map((s) => s.raftLayers)) ? "number of raft layers" : null;
+  return what && `With a prime tower, every object needs the same ${what}. Match them, or turn the prime tower off.`;
+}
+
 /** Plain settings → Bambu process keys, as strings the way presets store them. */
-export function toBambuOverrides(s: PrintSettings): Record<string, string> {
+export const toBambuOverrides = (s: PrintSettings): Record<string, string> => bambuKeys(s);
+
+function bambuKeys(s: Partial<PrintSettings>): Record<string, string> {
   const support: Record<PrintSettings["support"], Record<string, string>> = {
     off: { enable_support: "0" },
     auto: { enable_support: "1", support_type: "normal(auto)" },
@@ -163,28 +231,31 @@ export function toBambuOverrides(s: PrintSettings): Record<string, string> {
     painted: { enable_support: "1", support_type: "normal(manual)" },
     "painted-tree": { enable_support: "1", support_type: "tree(manual)" },
   };
-  return {
-    wall_loops: String(s.wallLoops),
-    top_shell_layers: String(s.topShells),
-    bottom_shell_layers: String(s.bottomShells),
-    sparse_infill_density: `${s.infillDensity}%`,
-    sparse_infill_pattern: s.infillPattern,
-    ...support[s.support],
-    support_threshold_angle: String(s.supportAngle),
-    support_on_build_plate_only: s.supportBuildPlateOnly ? "1" : "0",
-    brim_type: s.brim,
-    brim_width: String(s.brimWidth),
-    raft_layers: String(s.raftLayers),
-    ...extraOverrides(s),
-  };
+  const out: Record<string, string> = {};
+  const put = putter(out);
+  put("wall_loops", s.wallLoops);
+  put("top_shell_layers", s.topShells);
+  put("bottom_shell_layers", s.bottomShells);
+  put("sparse_infill_density", s.infillDensity === undefined ? undefined : `${s.infillDensity}%`);
+  put("sparse_infill_pattern", s.infillPattern);
+  if (s.support) Object.assign(out, support[s.support]);
+  put("support_threshold_angle", s.supportAngle);
+  put("support_on_build_plate_only", s.supportBuildPlateOnly);
+  put("brim_type", s.brim);
+  put("brim_width", s.brimWidth);
+  put("raft_layers", s.raftLayers);
+  return { ...out, ...extraOverrides(s) };
 }
 
+/** Writes a value the way presets store it; one not set is left out. */
+const putter = (out: Record<string, string>) => (key: string, value: string | number | boolean | undefined) => {
+  if (value !== undefined) out[key] = typeof value === "boolean" ? (value ? "1" : "0") : String(value);
+};
+
 /** The seam and several-colour settings a plate sets; what it leaves out stays the preset's. */
-function extraOverrides(s: PrintSettings): Record<string, string> {
+function extraOverrides(s: Partial<PrintSettings>): Record<string, string> {
   const out: Record<string, string> = {};
-  const put = (key: string, value: string | number | boolean | undefined) => {
-    if (value !== undefined) out[key] = typeof value === "boolean" ? (value ? "1" : "0") : String(value);
-  };
+  const put = putter(out);
   put("seam_slope_type", s.scarf);
   put("seam_slope_conditional", s.scarfConditional);
   put("scarf_angle_threshold", s.scarfAngle);

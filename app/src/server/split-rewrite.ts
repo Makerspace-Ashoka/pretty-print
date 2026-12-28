@@ -1,4 +1,4 @@
-import type { PartPaint } from "@shared/api";
+import type { CopyOwn, PartPaint } from "@shared/api";
 
 /*
  * What Split to objects and its undo do to a saved plate: swap each copy of a
@@ -6,7 +6,7 @@ import type { PartPaint } from "@shared/api";
  * side (split.ts) reads a plate into these shapes and writes the answer back.
  */
 
-export type PlateObj = { partId: string; n: number; matrix: number[]; extra: boolean };
+export type PlateObj = { partId: string; n: number; matrix: number[]; extra: boolean } & CopyOwn;
 export type PlateItem = { partId: string; paint: PartPaint; position: number };
 export type PlateContents = { objects: PlateObj[]; items: PlateItem[] };
 
@@ -25,7 +25,7 @@ const byN = (a: PlateObj, b: PlateObj) => a.n - b.n;
 const maxN = (objects: readonly PlateObj[]) => objects.reduce((m, o) => Math.max(m, o.n), 0);
 
 /**
- * Each copy of `whole` becomes one object per piece, with the same matrix and extra flag, numbered on
+ * Each copy of `whole` becomes one object per piece, with the same matrix, extra flag, slot and settings, numbered on
  * from the plate's highest. The whole's entry becomes the pieces' entries in the same place, paint
  * reduced to the colour base. Null when the plate does not hold the whole.
  */
@@ -34,7 +34,7 @@ export function splitContents(plate: PlateContents, whole: string, pieces: reado
   const entry = plate.items.find((i) => i.partId === whole);
   if (copies.length === 0 && !entry) return null;
   let n = maxN(plate.objects);
-  const made = copies.flatMap((copy) => pieces.map((partId) => ({ partId, n: (n += 1), matrix: copy.matrix, extra: copy.extra })));
+  const made = copies.flatMap((copy) => pieces.map((partId) => ({ ...copy, partId, n: (n += 1) })));
   const items: PlateItem[] = [];
   for (const item of [...plate.items].sort((a, b) => a.position - b.position)) {
     if (item.partId !== whole) items.push(item);
@@ -73,7 +73,7 @@ export function groupSets(objects: readonly PlateObj[], pieces: readonly string[
 
 /**
  * The reverse of splitContents: every set of piece objects becomes one object of `whole` (the first piece's
- * matrix and extra flag), numbered on from the plate's highest. Null when the plate holds none of the pieces,
+ * matrix, extra flag, slot and settings), numbered on from the plate's highest. Null when the plate holds none of the pieces,
  * or they do not make up complete sets (see groupSets): `moved` says so.
  */
 export function joinContents(plate: PlateContents, whole: string, pieces: readonly string[]): { contents: PlateContents } | { moved: true } | null {
@@ -82,7 +82,7 @@ export function joinContents(plate: PlateContents, whole: string, pieces: readon
   const sets = groupSets(mine, pieces);
   if (!sets) return { moved: true };
   let n = maxN(plate.objects);
-  const made = sets.map((set) => ({ partId: whole, n: (n += 1), matrix: set.objects[0]!.matrix, extra: set.objects[0]!.extra }));
+  const made = sets.map((set) => ({ ...set.objects[0]!, partId: whole, n: (n += 1) }));
   const firstEntry = [...plate.items].sort((a, b) => a.position - b.position).find((i) => pieces.includes(i.partId));
   const items: PlateItem[] = [];
   let placed = false;

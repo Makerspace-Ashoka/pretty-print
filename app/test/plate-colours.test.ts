@@ -62,6 +62,13 @@ describe("checkFilaments", () => {
 });
 
 describe("checkPaint", () => {
+  it("keeps each copy's own slot and settings, and drops slots the plate has not", () => {
+    const three = { ...part({ base: 1, slots: {} }), matrices: [[], [], []] as number[][], each: [{ slot: 2 }, { slot: 9 }, { slot: 1, settings: { wallLoops: 4 } }] };
+    const [kept] = plates.checkPaint(H2C(), [three], 2);
+    expect(kept!.each).toEqual([{ slot: 2, settings: null }, null, { slot: null, settings: { wallLoops: 4 } }]);
+    expect(plates.objectsOf([kept!]).map((o) => [o.slot, o.settings])).toEqual([[2, null], [undefined, undefined], [null, { wallLoops: 4 }]]);
+    expect(() => plates.checkPaint(NO_AMS(), [three], 2)).toThrow(/one filament at a time/);
+  });
   it("keeps painted colour on a printer with two nozzles and drops slots past the colours", () => {
     const [kept] = plates.checkPaint(H2C(), [part({ base: 1, slots: { "2": [4, 5], "9": [6] } })], 2);
     expect(kept!.paint.colour).toEqual({ base: 1, slots: { 2: [4, 5] } });
