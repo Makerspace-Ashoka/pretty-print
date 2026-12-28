@@ -24,6 +24,7 @@ import type {
   JobUpdate,
   JobView,
   JoinResult,
+  LivePrinters,
   Me,
   MeInput,
   AddPartsInput,
@@ -163,9 +164,13 @@ export const keys = {
 
 /* ---------- live updates ---------- */
 
+const SAFETY_NET_MS = 60_000;
+const REOPEN_MS = 5_000;
+
 /**
- * Listen for changes from the server and refetch what changed. Used once, at
- * the top, when signed in.
+ * Listen for changes from the server and refetch what changed. What the
+ * printers report comes along itself and goes straight into the printers list.
+ * Used once, at the top, when signed in.
  *
  * Browsers allow only 6 open connections to one site over plain http, and
  * each tab's stream and each live camera holds one for good. With a few tabs
@@ -193,26 +198,46 @@ export function useLiveUpdates() {
         if (topic === "history") void client.invalidateQueries({ queryKey: ["calibrations"] });
       }
     };
+    const report = (live: LivePrinters) => client.setQueryData<PrinterView[]>(keys.printers, (list) => list && held.report(list, live));
+    type News = Topic[] | "all" | { live: LivePrinters };
+    const hear = (news: News) => (typeof news === "object" && "live" in news ? report(news.live) : refetch(news));
     const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("pretty-print-events");
-    if (channel) channel.onmessage = (event: MessageEvent<Topic[] | "all">) => refetch(event.data);
-    const tell = (topics: Topic[] | "all") => {
-      refetch(topics);
-      channel?.postMessage(topics);
+    if (channel) channel.onmessage = (event: MessageEvent<News>) => hear(event.data);
+    const tell = (news: News) => {
+      hear(news);
+      channel?.postMessage(news);
     };
+    // In case a message went missing: the printers are asked for now and then too. Not by the query's own
+    // timer, which starts over with every report.
+    const net = setInterval(() => {
+      if (document.visibilityState === "visible") void client.invalidateQueries({ queryKey: keys.printers });
+    }, SAFETY_NET_MS);
 
     let source: EventSource | null = null;
     const listen = () =>
       new Promise<void>((_resolve, reject) => {
-        source = new EventSource("/api/events");
         let opened = false;
-        source.addEventListener("hello", () => {
-          // Back after a dropped connection (or newly the one listening): anything may have changed.
-          if (opened || leading) tell("all");
-          opened = true;
-          leading = false;
-        });
-        source.addEventListener("changed", (event) => tell((event as MessageEvent<string>).data.split(",") as Topic[]));
+        let again: ReturnType<typeof setTimeout> | undefined;
+        const open = () => {
+          source = new EventSource("/api/events");
+          source.addEventListener("hello", () => {
+            // Back after a dropped connection (or newly the one listening): anything may have changed.
+            if (opened || leading) tell("all");
+            opened = true;
+            leading = false;
+          });
+          source.addEventListener("changed", (event) => tell((event as MessageEvent<string>).data.split(",") as Topic[]));
+          source.addEventListener("live", (event) => tell({ live: JSON.parse((event as MessageEvent<string>).data) as LivePrinters }));
+          source.addEventListener("error", () => {
+            // The browser reconnects by itself, unless it was answered with an error (the server restarting behind a proxy).
+            if (source?.readyState !== EventSource.CLOSED) return;
+            opened = true;
+            again = setTimeout(open, REOPEN_MS);
+          });
+        };
+        open();
         stop = () => {
+          clearTimeout(again);
           source?.close();
           reject(new Error("closed"));
         };
@@ -231,6 +256,7 @@ export function useLiveUpdates() {
     } else void listen().catch(() => {});
 
     return () => {
+      clearInterval(net);
       quit.abort();
       stop();
       channel?.close();
@@ -653,13 +679,12 @@ export async function savePrinterPicture(code: string, pictures: { large: Blob; 
 /** What was just asked of the printers and they have not reported back yet. */
 const held = createHeld();
 
-/** Asked again every 10 s as well, in case a live update went missing; every 3 s while one is still connecting, every second while a file goes over. */
+/** What the printers report comes in by itself (useLiveUpdates). Asked for only while one is still connecting, every 3 s. */
 export const usePrinters = () =>
   useQuery({
     queryKey: keys.printers,
     queryFn: async () => held.over(await request<PrinterView[]>("/printers")),
-    refetchInterval: (q) =>
-      q.state.data?.some((p) => p.live?.upload) ? 1_000 : q.state.data?.some((p) => p.configured && (!p.live || p.live.connection === "connecting")) ? 3_000 : 10_000,
+    refetchInterval: (q) => (q.state.data?.some((p) => p.configured && (!p.live || p.live.connection === "connecting")) ? 3_000 : false),
   });
 
 /**

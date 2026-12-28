@@ -11,8 +11,8 @@ import { streamSSE } from "hono/streaming";
 import { zitadelConfig } from "@server/auth/config";
 import { Oidc } from "@server/auth/oidc";
 import { db } from "@server/db";
-import { onAnnounce } from "@server/events";
-import { HttpError, currentUser, signedIn } from "@server/http";
+import { onAnnounce, onLive } from "@server/events";
+import { HttpError, currentUser, seesPrinters, signedIn, userNow } from "@server/http";
 import { historyRoutes } from "@server/routes/history";
 import { jobRoutes } from "@server/routes/jobs";
 import { partRoutes } from "@server/routes/parts";
@@ -30,7 +30,7 @@ import { rateLimit, sweepEvery } from "@server/security/rate-limit";
 import { slicerHealth } from "@server/slicer";
 import { FILAMENTS } from "@shared/filaments";
 import { UploadError } from "@server/storage";
-import type { ApiError, SignInMode, Topic } from "@shared/api";
+import type { ApiError, LivePrinters, SignInMode, Topic } from "@shared/api";
 
 const SITE = path.resolve(process.env.SITE_DIR ?? "dist/client");
 
@@ -50,6 +50,9 @@ const signInRoutes = oidcSignIn
 
 const limiter = rateLimit(currentUser);
 sweepEvery(limiter.limiter);
+
+/** How long an open stream trusts who it was opened by. */
+const RECHECK_MS = 60_000;
 
 const api = new Hono()
   .use("*", limiter)
@@ -81,6 +84,9 @@ const api = new Hono()
   /**
    * Live updates: one "changed" event naming the topic each time something
    * moves. Bursts are gathered, so a chatty printer costs one refetch, not ten.
+   * What the printers report comes along itself, as "live" events, to makers
+   * and admins only (the ones who may GET /printers); the stream stays open
+   * for hours, so who is on it is looked up again now and then.
    */
   .get("/events", (c) =>
     streamSSE(c, async (stream) => {
@@ -90,13 +96,21 @@ const api = new Hono()
         waiting.add(topic);
         wake();
       });
+      let live: LivePrinters = {};
+      const stopLive = onLive((news) => {
+        live = { ...live, ...news };
+        wake();
+      });
+      let sees = seesPrinters(await currentUser(c));
+      let checked = Date.now();
       stream.onAbort(() => {
         stop();
+        stopLive();
         wake();
       });
       await stream.writeSSE({ event: "hello", data: "" });
       while (!stream.aborted) {
-        if (waiting.size === 0) {
+        if (waiting.size === 0 && Object.keys(live).length === 0) {
           // Wake on news, or every 25 s to keep proxies from closing a quiet stream.
           await new Promise<void>((resolve) => {
             const timer = setTimeout(resolve, 25_000);
@@ -110,6 +124,16 @@ const api = new Hono()
         }
         const topics = [...waiting];
         waiting.clear();
+        const news = live;
+        live = {};
+        if (Object.keys(news).length) {
+          if (topics.includes("users") || Date.now() - checked > RECHECK_MS) {
+            sees = seesPrinters(await userNow(c).catch(() => null));
+            checked = Date.now();
+          }
+          if (sees) await stream.writeSSE({ event: "live", data: JSON.stringify(news) });
+          if (topics.length === 0) continue;
+        }
         await stream.writeSSE({ event: topics.length ? "changed" : "ping", data: topics.join(",") });
       }
     }),

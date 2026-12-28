@@ -1,4 +1,4 @@
-import type { PrinterView } from "@shared/api";
+import type { LivePrinters, PrinterView } from "@shared/api";
 import type { PrinterState } from "@shared/printer-state";
 
 /*
@@ -35,6 +35,8 @@ export function createHeld(now: () => number = Date.now) {
 
   return {
     over,
+    /** Fresh reports pushed for some printers, put into the list; the others stay as they are. */
+    report: (list: PrinterView[], live: LivePrinters): PrinterView[] => list.map((p) => (live[p.id] ? over([{ ...p, live: live[p.id]! }])[0]! : p)),
     /** Something is asked of a printer: it shows at once. A newer ask for the same thing takes over from an older one. */
     ask(code: string, wish: Wish, list: PrinterView[]): { ask: symbol; list: PrinterView[] } {
       const ask = Symbol(code);

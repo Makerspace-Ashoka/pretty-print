@@ -53,6 +53,33 @@ describe.skipIf(!url)("roles and avatars (database)", () => {
     expect((await call("member", `/roles/${who.other}`, "PUT", { role: "maker" })).status).toBe(404);
   });
 
+  it("streams the printers' readings to admins, never to members", async () => {
+    const { announce, announceLive } = await import("@server/events");
+    const listen = async (as: "admin" | "member") => {
+      const res = await call(as, "/events");
+      const reader = res.body!.getReader();
+      let text = "";
+      const until = async (word: string) => {
+        while (!text.includes(word)) text += new TextDecoder().decode((await reader.read()).value);
+        return text;
+      };
+      await until("event: hello");
+      return { until, close: () => reader.cancel() };
+    };
+    const [admin, member] = await Promise.all([listen("admin"), listen("member")]);
+    announceLive({ p1: { connection: "online" } as never });
+    announce("queue");
+    expect(await admin.until("data: queue")).toContain('event: live\ndata: {"p1":{"connection":"online"}}');
+    expect(await member.until("data: queue")).not.toContain("event: live");
+    // Someone's role changed: who is listening is looked up again before the next reading goes out.
+    await m.db.update(m.schema.users).set({ role: "member" }).where((await import("drizzle-orm")).eq(m.schema.users.id, who.admin));
+    announceLive({ p2: { connection: "online" } as never });
+    announce("users");
+    expect(await admin.until("data: users")).not.toContain("p2");
+    await m.db.update(m.schema.users).set({ role: "admin" }).where((await import("drizzle-orm")).eq(m.schema.users.id, who.admin));
+    await Promise.all([admin.close(), member.close()]);
+  });
+
   it("lists admins and makers from this database", async () => {
     const res = await call("admin", "/roles");
     expect(res.status).toBe(200);

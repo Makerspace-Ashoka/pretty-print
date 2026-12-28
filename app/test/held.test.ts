@@ -44,4 +44,15 @@ describe("what was just asked of a printer", () => {
     expect(held.over([printer({ connection: "offline" })])[0]!.live!.light).toBe(true);
     expect(held.over([printer({ light: undefined })])[0]!.live!.light).toBeUndefined();
   });
+
+  it("takes a pushed report for one printer and leaves the others' held values alone", () => {
+    const held = createHeld(() => 0);
+    const two = [{ ...printer({}), id: "1" }, { ...printer({}, "M-2"), id: "2" }];
+    const { ask, list } = held.ask("M-2", { fan: 80 }, two);
+    const after = held.report(list, { 1: printer({ fan: 55 }).live! });
+    expect(after.map((p) => p.live!.fan)).toEqual([55, 80]);
+    // M-2 has not reported: refused, it goes back to what it really said.
+    expect(held.failed(ask, after)[1]!.live!.fan).toBe(40);
+    expect(held.report(list, { 2: printer({ fan: 60 }).live! })[1]!.live!.fan).toBe(60);
+  });
 });

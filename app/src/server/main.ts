@@ -8,7 +8,7 @@ import { startFilamentSense } from "@server/filament-sense";
 import { startNozzleSense } from "@server/nozzle-sense";
 import { startRecorder } from "@server/history/recorder";
 import { migrateAndSeed } from "@server/db/migrate";
-import { announce } from "@server/events";
+import { tellLive } from "@server/live-names";
 import { createPrinterNews } from "@server/printer-news";
 import { startTempHistory } from "@server/links/temp-history";
 import { startSessionPruning } from "@server/http";
@@ -56,7 +56,7 @@ await startCalibrationTracker();
 await startFilamentSense();
 await startNozzleSense();
 await startRecorder();
-onPrinterState(createPrinterNews(() => announce("printers")));
+onPrinterState(createPrinterNews((ids, changed) => void tellLive(ids, changed)));
 startTempHistory();
 await syncPrinterLinks().catch((error) => console.error("[printers] could not start links:", error));
 

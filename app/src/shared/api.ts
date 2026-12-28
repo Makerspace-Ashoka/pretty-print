@@ -742,6 +742,9 @@ export type PrintOptions = Array<{
 /** What the live-updates stream (GET /api/events) announces. */
 export type Topic = "jobs" | "plates" | "printers" | "queue" | "history" | "profiles" | "users" | "filaments" | "calibrations";
 
+/** The stream's "live" event: what each printer that reported says now, by printer id. Only for who may see the printers. */
+export type LivePrinters = Record<string, PrinterState>;
+
 export type ApiError = {
   error: string;
   fields?: Record<string, string>;

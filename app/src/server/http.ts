@@ -72,7 +72,11 @@ export function startSessionPruning() {
 /** The signed-in person, or null. Remembered for the rest of the request. */
 export async function currentUser(c: Context): Promise<User | null> {
   const known = c.get("user" as never) as User | null | undefined;
-  if (known !== undefined) return known;
+  return known !== undefined ? known : userNow(c);
+}
+
+/** The same, looked up again: for a request that stays open, whose person may sign out or change role meanwhile. */
+export async function userNow(c: Context): Promise<User | null> {
   const token = getCookie(c, SESSION_COOKIE);
   let user: User | null = null;
   if (token) {
@@ -105,10 +109,12 @@ export const signedIn: MiddlewareHandler = async (c, next) => {
   await next();
 };
 
+/** Makers and admins see the printers. */
+export const seesPrinters = (user: Pick<User, "role"> | null) => user?.role === "admin" || user?.role === "maker";
+
 /** Everything behind this answers 404 to anyone who is not a maker or an admin. */
 export const slicerOnly: MiddlewareHandler = async (c, next) => {
-  const user = await viewer(c);
-  if (user.role !== "admin" && user.role !== "maker") throw notFound();
+  if (!seesPrinters(await viewer(c))) throw notFound();
   await next();
 };
 

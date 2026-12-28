@@ -37,4 +37,37 @@ describe("createPrinterNews", () => {
     expect(tell).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
+
+  it("says which printers reported, and whether one really changed", () => {
+    vi.useFakeTimers();
+    let t = 5_000_000;
+    const tell = vi.fn();
+    const news = createPrinterNews(tell, 2500, () => t);
+    news("p", state());
+    expect(tell).toHaveBeenLastCalledWith(["p"], true);
+    news("q", state());
+    expect(tell).toHaveBeenLastCalledWith(["q"], true);
+    news("p", state({ percent: 5 }));
+    news("q", state({ percent: 6 }));
+    t += 2500;
+    vi.advanceTimersByTime(2500);
+    expect(tell).toHaveBeenLastCalledWith(["p", "q"], false);
+    vi.useRealTimers();
+  });
+
+  it("beats faster while a file goes over", () => {
+    vi.useFakeTimers();
+    let t = 5_000_000;
+    const tell = vi.fn();
+    const news = createPrinterNews(tell, 2500, () => t);
+    const upload = (fraction: number) => state({ upload: { name: "a", fraction } });
+    news("p", upload(0));
+    news("p", upload(0.1));
+    t += 1000;
+    vi.advanceTimersByTime(1000);
+    expect(tell).toHaveBeenCalledTimes(2);
+    news("p", state());
+    expect(tell).toHaveBeenLastCalledWith(["p"], true);
+    vi.useRealTimers();
+  });
 });
