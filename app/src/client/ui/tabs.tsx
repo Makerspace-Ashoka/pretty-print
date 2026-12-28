@@ -2,6 +2,7 @@ import { motion } from "motion/react";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { PixelIcon } from "./pixel/icons";
+import { wheelSideways } from "./side-scroll";
 
 export type TabItem<T extends string> = { value: T; label: ReactNode; count?: number; lead?: ReactNode };
 
@@ -55,17 +56,10 @@ export function Tabs<T extends string>({
     measure();
     const seen = new ResizeObserver(measure);
     seen.observe(el);
-    // A mouse wheel only turns up and down: let it move a row that only goes sideways.
-    const wheel = (e: WheelEvent) => {
-      if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-      const before = el.scrollLeft;
-      el.scrollLeft += e.deltaY;
-      if (el.scrollLeft !== before) e.preventDefault();
-    };
-    el.addEventListener("wheel", wheel, { passive: false });
+    const stopWheel = wheelSideways(el);
     return () => {
       seen.disconnect();
-      el.removeEventListener("wheel", wheel);
+      stopWheel();
     };
   }, [scroll, measure, items.length]);
 

@@ -1,5 +1,8 @@
+import { useRef } from "react";
+
 import { PartThumb } from "@client/ui/part-thumb";
 import { PixelIcon } from "@client/ui/pixel/icons";
+import { useSideScroll } from "@client/ui/side-scroll";
 import { colourOf } from "@shared/filaments";
 
 import { AddTile } from "./drop-zone";
@@ -7,7 +10,7 @@ import type { Draft } from "./use-parts";
 
 const SIZE = 64;
 
-/** One small picture per part, in its colour; press one to show it above. More files go on the end. */
+/** One small picture per part, in its colour; press one to show it above. More files go on the end. When they do not fit, the wheel or a drag moves the row. */
 export function PartStrip({
   drafts,
   selected,
@@ -28,11 +31,14 @@ export function PartStrip({
   /** Use files sent before (the Slicer). */
   onPast?: () => void;
 }) {
+  const row = useRef<HTMLDivElement>(null);
+  useSideScroll(row);
   return (
     <div
+      ref={row}
       role="group"
       aria-label="Parts"
-      className="-mx-1 flex items-center gap-2.5 overflow-x-auto px-1 pb-2 pt-2"
+      className="-mx-1 flex items-center gap-2.5 overflow-x-auto px-1 pb-2 pt-2 data-dragging:cursor-grabbing data-dragging:select-none data-dragging:*:pointer-events-none"
     >
       {drafts.map((d) => {
         const on = d.key === selected;
