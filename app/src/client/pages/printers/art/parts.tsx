@@ -9,10 +9,15 @@ import type { Anchors, Ctx, Spool } from "./types";
  * top, and spools on the sides. Each lands on the anchors its base gives.
  */
 
-/** Four slots for the box on top: the unit being printed from, or the first one. Blank spools when nobody knows. */
+/**
+ * Four slots for the box on top: the unit being printed from, or else the first one with filament in it. Blank spools
+ * when nobody knows. A spool outside the box never stands in for it: with nothing loaded the printer says tray 255,
+ * which is also the number of its outside spool.
+ */
 export function slotsOf(trays: AmsTray[] | undefined, using: AmsTray | undefined): Array<Spool | null> {
   if (!trays?.length) return Array.from({ length: 4 }, () => ({ colour: null, remain: null }));
-  const unit = (using ?? trays.find((t) => t.unit >= 0) ?? trays[0]!).unit;
+  const boxed = trays.filter((t) => t.unit >= 0);
+  const unit = (using && using.unit >= 0 ? using : (boxed.find((t) => t.type) ?? boxed[0] ?? trays[0]!)).unit;
   const mine = trays.filter((t) => t.unit === unit);
   return Array.from({ length: 4 }, (_, i) => (mine[i]?.type ? { colour: mine[i]!.colour, remain: mine[i]!.remain } : null));
 }
