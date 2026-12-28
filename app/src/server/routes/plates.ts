@@ -2,6 +2,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 
+import { markStoppedPlate } from "@server/bambu/controls";
 import { getLink } from "@server/bambu/monitor";
 import { PRINTER_PICTURE, pngSize, printerPictureProblem } from "@server/bambu/printer-picture";
 import { sendCommand } from "@server/bambu/send";
@@ -606,9 +607,8 @@ export const plateRoutes = new Hono()
     // Some printers say little after a command: ask for the whole picture once it has settled.
     setTimeout(() => link.sync(), 3000);
     if (action === "stop") {
-      // The printer reports FAILED after a stop; say so now, so the page agrees at once.
-      await db.update(plates).set({ status: "failed", printError: "Stopped from here.", finishedAt: new Date(), progress: null }).where(eq(plates.id, plate.id));
-      announce("plates", "jobs", "queue");
+      // Back to ready now, so the page agrees at once.
+      await markStoppedPlate(plate.printerId, plate.taskName);
     }
     return c.json(await detail(plate.id));
   })

@@ -15,6 +15,8 @@ import type { PlateStatus } from "@shared/status";
 
 /** On the printer now. */
 const ON_PRINTER: PlateStatus[] = ["sending", "printing"];
+/** What a plate is again once its print was stopped: only the history knows of that print. */
+const PUT_BACK: PlateStatus[] = ["draft", "slicing", "ready"];
 /** Done with, one way or another. Only those that went to a printer (or were marked done by hand) count. */
 const OVER: PlateStatus[] = ["printed", "failed", "cancelled"];
 
@@ -127,18 +129,20 @@ export async function printerJobs(printerIds?: string[]): Promise<Map<string, Pr
 }
 
 /**
- * Each printer's last ended print that was started on the printer itself, or a calibration print (no plate either),
+ * Each printer's last ended print that no plate tells of: started on the printer itself, a calibration print, or
+ * a stopped print of a plate that is ready again,
  * by printer id, from the history. Its page shows it as the last print when it is newer than the last plate.
  */
 export async function lastOutsideRuns(printerIds?: string[]): Promise<Map<string, OutsideRunView>> {
   if (printerIds?.length === 0) return new Map();
   const rows = await db
-    .selectDistinctOn([printRuns.printerId])
+    .selectDistinctOn([printRuns.printerId], { run: printRuns, plate: { code: plates.code, thumbPath: plates.thumbPath } })
     .from(printRuns)
-    .where(and(printerIds ? inArray(printRuns.printerId, printerIds) : undefined, or(and(eq(printRuns.source, "printer"), isNull(printRuns.plateId)), sql`${printRuns.reported} ? 'calibrationId'`), isNotNull(printRuns.endedAt)))
+    .leftJoin(plates, eq(plates.id, printRuns.plateId))
+    .where(and(printerIds ? inArray(printRuns.printerId, printerIds) : undefined, or(and(eq(printRuns.status, "cancelled"), inArray(plates.status, PUT_BACK)), and(eq(printRuns.source, "printer"), isNull(printRuns.plateId)), sql`${printRuns.reported} ? 'calibrationId'`), isNotNull(printRuns.endedAt)))
     .orderBy(printRuns.printerId, desc(printRuns.startedAt));
   return new Map(
-    rows.map((r) => [
+    rows.map(({ run: r, plate }) => [
       r.printerId,
       {
         id: r.id,
@@ -154,7 +158,7 @@ export async function lastOutsideRuns(printerIds?: string[]): Promise<Map<string
         error: r.error,
         startedAt: r.startedAt.toISOString(),
         endedAt: r.endedAt?.toISOString() ?? null,
-        pictureUrl: mayHavePicture(r) ? `/api/history/${r.id}/picture${typeof r.reported.picture === "string" ? "?v=1" : ""}` : null,
+        pictureUrl: mayHavePicture(r) ? `/api/history/${r.id}/picture${typeof r.reported.picture === "string" ? "?v=1" : ""}` : plate?.thumbPath ? `/api/plates/${plate.code}/picture?v=${versionOf(plate.thumbPath)}` : null,
       } satisfies OutsideRunView,
     ]),
   );

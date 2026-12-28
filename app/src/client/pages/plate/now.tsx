@@ -343,7 +343,7 @@ function Controls({ plate, paused, sending }: { plate: PlateDetail; paused: bool
           </>
         }
       >
-        <p className="text-quiet">A stopped print cannot carry on later. The plate is marked as failed and its copies go back to waiting.</p>
+        <p className="text-quiet">A stopped print cannot carry on later. The plate goes back to ready.</p>
       </Dialog>
     </div>
   );

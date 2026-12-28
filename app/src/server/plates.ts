@@ -766,7 +766,8 @@ export async function runSlice(plateId: string, { keepStatus = false }: { keepSt
     const [done] = await db
       .update(plates)
       .set({
-        ...(keepStatus ? {} : { status: "ready" as const }),
+        // One whose print was stopped while this slice ran is a draft: now it has its file.
+        status: keepStatus ? sql<PlateStatus>`(case when ${plates.status} = 'draft' then 'ready' else ${plates.status} end)::plate_status` : ("ready" as const),
         error: null,
         errorDetail: null,
         outputPath: result.output,

@@ -69,8 +69,8 @@ describe.skipIf(!url)("a plate started on the printer (database)", () => {
     await db.insert(s.plateObjects).values([1, 2].map((n) => ({ plateId: row!.id, partId, n, matrix: IDENTITY })));
     return row!;
   }
-  const says = async (id: string, gcodeState: string, subtask: string) => {
-    for (const fn of hear) fn(id, { connection: "online", gcodeState, subtask, percent: 5, layer: 1, totalLayers: 9, remainingMinutes: 7, trays: [], trayNow: null, printError: null, error: null });
+  const says = async (id: string, gcodeState: string, subtask: string, printError: number | null = null) => {
+    for (const fn of hear) fn(id, { connection: "online", gcodeState, subtask, percent: 5, layer: 1, totalLayers: 9, remainingMinutes: 7, trays: [], trayNow: null, printError, error: null });
     await new Promise((r) => setTimeout(r, 400));
   };
   const plate = async (id: string) => (await db.select().from(s.plates).where(eq(s.plates.id, id)))[0]!;
@@ -125,5 +125,21 @@ describe.skipIf(!url)("a plate started on the printer (database)", () => {
     await says(printer.other, "RUNNING", p.code);
     expect(await plate(p.id)).toMatchObject({ status: "ready", printerId: printer.a });
     expect(await runs(p.id)).toMatchObject([{ source: "printer" }]);
+  });
+
+  it("puts a stopped plate back to ready, and fails one only when the printer had trouble", async () => {
+    const p = await addPlate({ status: "ready" });
+    for (const [end, error] of [["FAILED", null], ["FAILED", 0x0300400c], ["IDLE", null]] as const) {
+      await says(printer.a, "RUNNING", p.code);
+      expect((await plate(p.id)).status).toBe("printing");
+      await says(printer.a, end, p.code, error);
+      expect(await plate(p.id)).toMatchObject({ status: "ready", printError: null, taskName: null, sentAt: null });
+    }
+    expect((await runs(p.id)).map((r) => r.status)).toEqual(["cancelled", "cancelled", "cancelled"]);
+    const { lastOutsideRuns } = await import("@server/printer-jobs");
+    expect((await lastOutsideRuns([printer.a])).get(printer.a)).toMatchObject({ ended: "cancelled", name: p.name });
+    await says(printer.a, "RUNNING", p.code);
+    await says(printer.a, "FAILED", p.code, 0x0300800a);
+    expect((await plate(p.id)).status).toBe("failed");
   });
 });

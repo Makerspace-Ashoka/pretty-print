@@ -3,14 +3,17 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@server/db";
 import { plates, type PlateProgress } from "@server/db/schema";
 import { announce } from "@server/events";
+import { failureWords } from "@server/history/runs";
+import { endedOf } from "@server/printer-jobs";
 import type { PrinterState } from "@shared/printer-state";
 import type { PlateStatus } from "@shared/status";
 
+import { stoppedPlate } from "./controls";
 import { onPrinterState } from "./monitor";
 
 /**
  * Follows each printer's reports and moves the matching plate along:
- * sending → printing → printed, or failed, keeping its progress on the way.
+ * sending → printing → printed, failed, or back to ready when someone stopped it, keeping its progress on the way.
  * A report belongs to a plate when its subtask_name is the plate's task name.
  * Jobs follow by themselves: their progress is worked out from their plates.
  */
@@ -63,16 +66,16 @@ export function startTracker() {
   });
 }
 
-/** The printer went idle in the middle of one of our plates: it was stopped there, so the plate failed. */
+/** The printer went idle in the middle of one of our plates: it was stopped there, so the plate is ready again. */
 async function stoppedOnPrinter(printerId: string, taskName: string) {
   const stopped = await db
     .update(plates)
-    .set({ status: "failed", printError: "The print was stopped on the printer.", finishedAt: new Date(), progress: null })
+    .set(stoppedPlate())
     .where(and(eq(plates.printerId, printerId), eq(plates.taskName, taskName), eq(plates.status, "printing")))
     .returning({ code: plates.code });
   if (stopped.length === 0) return;
   announce("plates", "jobs", "queue");
-  console.log(`[tracker] plate ${stopped[0]!.code}: printing → failed (printer went idle)`);
+  console.log(`[tracker] plate ${stopped[0]!.code}: stopped, ready again (printer went idle)`);
 }
 
 async function apply(printerId: string, state: PrinterState) {
@@ -95,12 +98,17 @@ async function apply(printerId: string, state: PrinterState) {
     patch.finishedAt = new Date();
     patch.progress = null;
   } else if (state.gcodeState === "FAILED") {
+    const words = failureWords(state);
+    if (endedOf("failed", words) === "cancelled") {
+      await db.update(plates).set(stoppedPlate()).where(eq(plates.id, plate.id));
+      announce("plates", "jobs", "queue");
+      console.log(`[tracker] plate ${plate.code}: stopped, ready again`);
+      return;
+    }
     status = "failed";
     patch.finishedAt = new Date();
     patch.progress = null;
-    patch.printError = state.printError
-      ? `The printer stopped the print (error ${state.printError.toString(16).toUpperCase().padStart(8, "0")}).`
-      : "The print was stopped on the printer.";
+    patch.printError = words;
   }
   if (!status && !patch.progress) return;
 

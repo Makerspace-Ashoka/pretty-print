@@ -46,7 +46,7 @@ export function PrinterControls({
           home: `${printer.name} is heading home.`,
           pause: `Pausing the print on ${printer.name}.`,
           resume: `${printer.name} is carrying on.`,
-          stop: `Cancelled the print on ${printer.name}.${plate ? ` ${plate} is marked as failed.` : ""}`,
+          stop: `Cancelled the print on ${printer.name}.${plate ? ` ${plate} is ready to print again.` : ""}`,
           estop: `Emergency stop sent to ${printer.name}.`,
           restart: `Restarting the firmware on ${printer.name}.`,
         }[action],
@@ -94,7 +94,7 @@ export function PrinterControls({
           {plateCode && (
             <>
               {" "}
-              <span className="font-mono">{plateCode}</span> is marked as failed and its copies go back to waiting.
+              <span className="font-mono">{plateCode}</span> goes back to ready.
             </>
           )}
         </p>
