@@ -17,7 +17,7 @@ import { colourOf, filamentById, isFilamentId, type Colour } from "@shared/filam
 import { family } from "@shared/tray-match";
 import { colourLabel, hexOfColourId } from "@shared/profile-colours";
 import { hasNozzleChoice, mm, nozzleBlock, nozzleChoices, nozzleNoun, sameNozzleSize } from "@shared/nozzles";
-import { BED_TYPES, BRIM_MODES, INFILL_PATTERNS, IRONING_MODES, SEAM_AND_COLOUR_DEFAULTS, SUPPORT_STYLES, effectiveSettings, type ObjectSettingKey, type ObjectSettings, type PrintSettings } from "@shared/print-settings";
+import { BED_TYPES, BRIM_MODES, brimHasWidth, INFILL_PATTERNS, IRONING_MODES, SEAM_AND_COLOUR_DEFAULTS, SUPPORT_STYLES, effectiveSettings, type ObjectSettingKey, type ObjectSettings, type PrintSettings } from "@shared/print-settings";
 
 import { NozzleHeads, headsOf } from "../plate/nozzle-heads";
 import { ColourSettings, SeamSettings } from "./colour-settings";
@@ -541,15 +541,26 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
             tone="adhesion"
             icon="plate"
             title={objects ? "Sticking to the bed" : "Bed & sticking"}
-            summary={`${objects ? "Brim" : `${choices.bedType} · brim`} ${labelOf(BRIM_MODES, s.brim).toLowerCase()}${s.raftLayers ? ` · ${s.raftLayers} raft layer${s.raftLayers === 1 ? "" : "s"}` : ""}`}
+            summary={`${objects ? "Brim" : `${choices.bedType} · brim`} ${labelOf(BRIM_MODES, s.brim).toLowerCase()}${brimHasWidth(s.brim) ? ` ${s.brimWidth} mm` : ""}${s.raftLayers ? ` · ${s.raftLayers} raft layer${s.raftLayers === 1 ? "" : "s"}` : ""}`}
             word={word}
-            edited={edited("brim", "raftLayers")}
+            edited={edited("brim", "brimWidth", "raftLayers")}
             open={rows.isOpen("bed")}
             onToggle={() => rows.toggle("bed")}
           >
             {!objects && <Select label="Bed sheet" value={choices.bedType} onChange={(bedType) => set({ bedType })} options={BED_TYPES.map((b) => ({ value: b, label: b }))} />}
             <div className="grid grid-cols-2 gap-x-3 gap-y-4">
-              {mine(["brim"], <Select label="Brim" {...pick("brim", s.brim)} onChange={(brim) => setting({ brim })} options={[...BRIM_MODES]} />)}
+              {mine(["brim"], <Select label="Brim" {...pick("brim", s.brim)} onChange={(brim) => setting({ brim })} options={[...BRIM_MODES]} hint={s.brim === "auto_brim" && !mixed("brim") ? "The slicer picks the width. For your own, choose Outer or Ears." : undefined} />)}
+              {(brimHasWidth(s.brim) || mixed("brim")) && mine(["brimWidth"], <NumberField
+                compact
+                mixed={mixed("brimWidth")}
+                label="Brim width (mm)"
+                value={s.brimWidth}
+                min={0}
+                max={30}
+                decimals={1}
+                onChange={(brimWidth) => setting({ brimWidth })}
+                hint={s.brim === "brim_ears" ? "How far each ear reaches" : "How far it reaches past the object"}
+              />)}
               {mine(["raftLayers"], <NumberField compact label="Raft layers" mixed={mixed("raftLayers")} value={s.raftLayers} min={0} max={10} onChange={(raftLayers) => setting({ raftLayers })} />)}
             </div>
           </Fold>

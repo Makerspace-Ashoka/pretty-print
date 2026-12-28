@@ -53,6 +53,9 @@ export const BRIM_MODES = [
   { value: "brim_ears", label: "Ears" },
 ] as const;
 
+/** The kinds of brim whose width is yours to set: with Auto the slicer picks it, with None there is none. */
+export const brimHasWidth = (brim: (typeof BRIM_MODES)[number]["value"]) => brim === "outer_only" || brim === "brim_ears";
+
 export const SCARF_MODES = [
   { value: "none", label: "Off", hint: "Standard seam at each wall start." },
   { value: "external", label: "Outer walls", hint: "Ramps the outer-wall seam to make it less visible." },

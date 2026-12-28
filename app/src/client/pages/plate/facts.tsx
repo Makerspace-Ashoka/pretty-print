@@ -7,7 +7,7 @@ import { PixelIcon } from "@client/ui/pixel/icons";
 import { Card, Fact } from "@client/ui/surface";
 import type { PlateDetail } from "@shared/api";
 import { formatDuration, formatGrams, relativeTime } from "@shared/format";
-import { BRIM_MODES, INFILL_PATTERNS } from "@shared/print-settings";
+import { BRIM_MODES, brimHasWidth, INFILL_PATTERNS } from "@shared/print-settings";
 
 import { tidyPreset } from "./words";
 
@@ -59,7 +59,7 @@ export function PlateFacts({ plate }: { plate: PlateDetail }) {
     ["Top and bottom", `${s.topShells} and ${s.bottomShells} layers`],
     ["Infill", `${s.infillDensity}% ${infill.toLowerCase()}`],
     ["Supports", s.support === "off" ? SUPPORTS.off : `${SUPPORTS[s.support]}, ${s.supportAngle}°${s.supportBuildPlateOnly ? ", from the bed only" : ""}`],
-    ["Brim", s.brim === "no_brim" || s.brim === "auto_brim" ? brim : `${brim}, ${s.brimWidth} mm`],
+    ["Brim", brimHasWidth(s.brim) ? `${brim}, ${s.brimWidth} mm` : brim],
     ["Raft", s.raftLayers ? `${s.raftLayers} layers` : "None"],
   ];
 
