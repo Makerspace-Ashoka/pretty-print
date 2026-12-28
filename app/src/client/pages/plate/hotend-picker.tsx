@@ -4,7 +4,7 @@ import { useState } from "react";
 import { PixelIcon } from "@client/ui/pixel/icons";
 import { mm } from "@shared/nozzles";
 
-import type { HotendOption } from "./send-rows";
+import { rackGrid, type HotendOption } from "./send-rows";
 
 /*
  * The H2C send dialog's nozzle for each filament, as Bambu Studio has it:
@@ -14,9 +14,6 @@ import type { HotendOption } from "./send-rows";
  * right), then the rack's six slots in a 3 × 2 grid. Each shows its size and
  * kind; one this filament cannot use is greyed, with the reason.
  */
-
-/** How many slots the H2C's rack has: drawn even when empty, so the grid reads as the rack. */
-const RACK_SLOTS = 6;
 
 type Look = "on" | "off" | "free" | "empty";
 
@@ -94,8 +91,6 @@ const Heading = ({ children }: { children: string }) => <span className="text-[0
 export function HotendPicker({ options, chosen, onPick, label }: { options: HotendOption[]; chosen: HotendOption | undefined; onPick: (id: number) => void; label: string }) {
   const [open, setOpen] = useState(false);
   const mounted = options.filter((o) => !o.rack).sort((a, b) => b.side - a.side);
-  const rack = options.filter((o) => o.rack);
-  const slots = Math.max(RACK_SLOTS, Math.ceil(rack.length / 3) * 3);
   const reasons = [...new Set(options.map((o) => o.blocked).filter((r): r is string => Boolean(r)))];
   const pick = (id: number) => {
     onPick(id);
@@ -146,10 +141,7 @@ export function HotendPicker({ options, chosen, onPick, label }: { options: Hote
             <div className="flex flex-col gap-1.5 border-t-2 border-dashed border-rule pt-2.5">
               <Heading>Rack</Heading>
               <div className="grid grid-cols-3 gap-2">
-                {Array.from({ length: slots }, (_, i) => {
-                  const o = rack[i];
-                  return o ? <HotendTile key={o.id} option={o} on={chosen?.id === o.id} onPick={() => pick(o.id)} /> : <EmptySlot key={`empty-${i}`} n={i + 1} />;
-                })}
+                {rackGrid(options).map((o, i) => (o ? <HotendTile key={o.id} option={o} on={chosen?.id === o.id} onPick={() => pick(o.id)} /> : <EmptySlot key={`empty-${i}`} n={i + 1} />))}
               </div>
             </div>
           </div>

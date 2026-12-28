@@ -258,6 +258,17 @@ export type HotendOption = {
 
 const SIDE = ["Right", "Left"] as const;
 
+/** How many slots the H2C's rack has: drawn even when empty, so the grid reads as the rack. */
+const RACK_SLOTS = 6;
+
+/** A rack hotend's slot, by the printer's own number: ids 0x10–0x15 are slots 1–6. */
+const rackSlot = (id: number) => (id >= 0x10 ? id - 0x0f : id);
+
+/** The rack slot by slot, 1 to 6: each hotend in its own place, null where a slot is empty. */
+export function rackGrid<T extends Pick<HotendOption, "id" | "rack">>(options: readonly T[]): Array<T | null> {
+  return Array.from({ length: RACK_SLOTS }, (_, i) => options.find((o) => o.rack && rackSlot(o.id) === i + 1) ?? null);
+}
+
 
 /** Every hotend an H2C reports, right and left first, then the rack's. Without a report of them, its two nozzles. */
 export function hotendsOf(live: PrinterState | null | undefined): HotendReading[] {
@@ -278,7 +289,7 @@ export function hotendOptions(live: PrinterState | null | undefined, needs: Plat
   return hotendsOf(live).map((h) => {
     const side = h.mounted ?? RACK_SIDE;
     // Rack slots by the printer's own number (ids 0x10–0x15 are slots 1–6), so an empty one leaves a gap.
-    const name = h.mounted == null ? `Rack ${h.id >= 0x10 ? h.id - 0x0f : h.id}` : SIDE[h.mounted];
+    const name = h.mounted == null ? `Rack ${rackSlot(h.id)}` : SIDE[h.mounted];
     const label = `${name} · ${hotendWords(h)}${h.fromRack ? ` (from rack ${h.fromRack})` : ""}`;
     const blocked =
       sizeProblem(h, needs.size) ??
