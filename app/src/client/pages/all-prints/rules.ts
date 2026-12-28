@@ -1,5 +1,5 @@
 import type { JobView, PartView } from "@shared/api";
-import { PLATE_COUNTS_AS, type Counts } from "@shared/progress";
+import type { Counts } from "@shared/progress";
 
 /*
  * What an admin may do with a job or part, and the plain reason when not.
@@ -63,8 +63,9 @@ export function rejectPrintLock(job: Pick<JobView, "state" | "counts">): string 
   if (job.state === "rejected") return "Already rejected";
   if (job.state === "withdrawn") return "Cancelled";
   if (job.state === "done") return "Marked done";
-  const n = onPlates(job.counts);
-  if (n > 0) return `${n === 1 ? "A copy is" : `${n} copies are`} on a plate. Take ${n === 1 ? "it" : "them"} off first.`;
+  // Copies only laid out on plates come off; ones on a printer right now keep it.
+  const n = job.counts.printing;
+  if (n > 0) return `${n === 1 ? "A copy is" : `${n} copies are`} printing. Stop ${n === 1 ? "it" : "them"} first, or reject the files that are not printing.`;
   return null;
 }
 
@@ -72,9 +73,9 @@ export function rejectPrintLock(job: Pick<JobView, "state" | "counts">): string 
 export function rejectLock(job: Pick<JobView, "state">, part: Pick<PartView, "copies">): string | null {
   if (job.state === "done") return "The print is marked done";
   if (job.state === "withdrawn") return "The print is cancelled";
-  // Only plates that hold a copy (planned, printing or printed) keep the file; failed and taken-apart ones do not, nor copies printed by hand.
-  const n = part.copies.filter((c) => c.plate && PLATE_COUNTS_AS[c.plate.status]).length;
-  if (n > 0) return `${n === 1 ? "A copy is" : `${n} copies are`} on a plate. Take ${n === 1 ? "it" : "them"} off first.`;
+  // Copies only laid out on plates come off with it; one printing or printed (by a printer or by hand) keeps it.
+  if (part.copies.some((c) => c.state === "printing")) return "It is printing";
+  if (part.copies.some((c) => c.state === "printed")) return "Some of it is already printed";
   return null;
 }
 

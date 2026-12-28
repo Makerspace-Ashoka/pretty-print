@@ -199,6 +199,8 @@ export const jobParts = pgTable(
     rejectedAt: timestamp("rejected_at", { withTimezone: true }),
     /** Why, for the owner to read. */
     rejectReason: text("reject_reason"),
+    /** The owner took this file out themselves (cancelled it), rather than an admin rejecting it. */
+    cancelledByOwner: boolean("cancelled_by_owner").notNull().default(false),
     createdAt: created(),
   },
   (t) => [uniqueIndex("job_parts_job_n").on(t.jobId, t.n), index("job_parts_split_from").on(t.splitFrom)],

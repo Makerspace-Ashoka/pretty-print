@@ -185,9 +185,10 @@ describe("the menu for anywhere else", () => {
 
 /* ---------- the menus on pages ---------- */
 
-function part(jobCode: string, n: number, c: { printed?: number; planned?: number; waiting?: number } = {}, o: Partial<PartView> = {}): PartView {
+function part(jobCode: string, n: number, c: { printed?: number; printing?: number; planned?: number; waiting?: number } = {}, o: Partial<PartView> = {}): PartView {
   const copies: CopyView[] = [
     ...Array.from({ length: c.printed ?? 0 }, (): CopyView => ({ state: "printed", plate: { code: "P-AAAAA", status: "printed" }, objectCode: "P-AAAAA-01" })),
+    ...Array.from({ length: c.printing ?? 0 }, (): CopyView => ({ state: "printing", plate: { code: "P-CCCCC", status: "printing" }, objectCode: "P-CCCCC-01" })),
     ...Array.from({ length: c.planned ?? 0 }, (): CopyView => ({ state: "planned", plate: { code: "P-BBBBB", status: "ready" }, objectCode: "P-BBBBB-01" })),
     ...Array.from({ length: c.waiting ?? 0 }, (): CopyView => ({ state: "waiting", plate: null, objectCode: null })),
   ];
@@ -211,7 +212,7 @@ function part(jobCode: string, n: number, c: { printed?: number; planned?: numbe
     modelUrl: "",
     meshUrl: "",
     sourceUrl: null,
-    counts: { printed: c.printed ?? 0, printing: 0, planned: c.planned ?? 0, waiting: c.waiting ?? 0, total: copies.length },
+    counts: { printed: c.printed ?? 0, printing: c.printing ?? 0, planned: c.planned ?? 0, waiting: c.waiting ?? 0, total: copies.length },
     copies,
     plates: [],
     rejected: null,
@@ -220,7 +221,7 @@ function part(jobCode: string, n: number, c: { printed?: number; planned?: numbe
 }
 
 function job(code: string, state: JobView["state"], parts: PartView[]): JobView {
-  const counts = parts.reduce((t, p) => ({ printed: t.printed + p.counts.printed, printing: 0, planned: t.planned + p.counts.planned, waiting: t.waiting + p.counts.waiting, total: t.total + p.counts.total }), {
+  const counts = parts.reduce((t, p) => ({ printed: t.printed + p.counts.printed, printing: t.printing + p.counts.printing, planned: t.planned + p.counts.planned, waiting: t.waiting + p.counts.waiting, total: t.total + p.counts.total }), {
     printed: 0,
     printing: 0,
     planned: 0,
@@ -256,9 +257,11 @@ describe("a print's row in All prints", () => {
     // A finished print is not rejected from here.
     expect(find(items, "Reject…")).toBeUndefined();
   });
-  it("cannot be rejected while copies sit on a plate, and says why", () => {
-    const j = job("J-AAAAA", "active", [part("J-AAAAA", 1, { planned: 2 })]);
-    expect(find(jobMenu(j, false, jobActions()), "Reject…")?.disabled).toMatch(/on a plate/);
+  it("can be rejected while copies only sit on a plate, but not while they print, and says why", () => {
+    const planned = job("J-AAAAA", "active", [part("J-AAAAA", 1, { planned: 2 })]);
+    expect(find(jobMenu(planned, false, jobActions()), "Reject…")?.disabled).toBeFalsy();
+    const printing = job("J-AAAAA", "active", [part("J-AAAAA", 1, { printing: 2 })]);
+    expect(find(jobMenu(printing, false, jobActions()), "Reject…")?.disabled).toMatch(/printing/);
   });
   it("ticks and unticks, and copies the code", () => {
     const j = job("J-AAAAA", "active", [part("J-AAAAA", 1, { waiting: 1 })]);
@@ -385,11 +388,11 @@ describe("printed by hand and rejecting one file, from the All prints menus", ()
     expect(find(jobMenu(job("J-AAAAA", "active", [part("J-AAAAA", 1, { printed: 2 }, { printedByHand: 2 })]), false, more()), "Printed by hand…")).toBeDefined();
   });
   it("lists each file to reject on its own, and says why one cannot be", () => {
-    const j = job("J-AAAAA", "active", [part("J-AAAAA", 1, { waiting: 1 }), part("J-AAAAA", 2, { planned: 1 })]);
+    const j = job("J-AAAAA", "active", [part("J-AAAAA", 1, { waiting: 1 }), part("J-AAAAA", 2, { printing: 1 })]);
     const a = more();
     const items = jobMenu(j, false, a);
     expect(labels(tidyMenu(items))).toContain("[Reject one file]");
-    expect(find(items, "thing-2.stl…")?.disabled).toMatch(/on a plate/);
+    expect(find(items, "thing-2.stl…")?.disabled).toMatch(/printing/);
     (find(items, "thing-1.stl…") as { onSelect: () => void }).onSelect();
     expect(a.rejectFile).toHaveBeenCalledWith(j.parts[0]);
   });
@@ -405,8 +408,8 @@ describe("printed by hand and rejecting one file, from the All prints menus", ()
     const j = job("J-AAAAA", "active", [part("J-AAAAA", 1, { waiting: 1 }), part("J-AAAAA", 2, { printed: 1 })]);
     const act = { byHand: vi.fn(), reject: vi.fn() };
     expect(labels(tidyMenu(partMenu(j, j.parts[0]!, false, vi.fn(), act)))).toEqual(["Select", "Add this part to a plate", "Printed by hand…", "—", "Copy J-AAAAA-1", "—", "Reject file…"]);
-    // A copy printed on a plate holds the file, as the server says.
-    expect(find(partMenu(j, j.parts[1]!, false, vi.fn(), act), "Reject file…")?.disabled).toMatch(/on a plate/);
+    // A copy printed holds the file, as the server says.
+    expect(find(partMenu(j, j.parts[1]!, false, vi.fn(), act), "Reject file…")?.disabled).toMatch(/printed/);
     expect(find(partMenu(j, j.parts[1]!, false, vi.fn(), act), "Printed by hand…")?.disabled).toBe("Every copy is on a plate");
   });
   it("copies on failed or taken-apart plates do not hold the file", () => {

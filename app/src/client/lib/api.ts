@@ -449,6 +449,10 @@ export const useRejectPart = () =>
     request<JobView>(`/jobs/${encodeURIComponent(code)}/parts/${n}/rejection`, { method: "PUT", json: { reason } }),
   );
 
+/** Owners: cancel one file of their print while none of it is printing or printed. The rest carries on. */
+export const useCancelPart = () =>
+  useJobChange(({ code, n }: { code: string; n: number }) => request<JobView>(`/jobs/${encodeURIComponent(code)}/parts/${n}/cancellation`, { method: "PUT" }));
+
 /** Admins: take a file's rejection back. A rejected job goes back to review. */
 export const useRestorePart = () =>
   useJobChange(({ code, n }: { code: string; n: number }) => request<JobView>(`/jobs/${encodeURIComponent(code)}/parts/${n}/rejection`, { method: "DELETE" }));

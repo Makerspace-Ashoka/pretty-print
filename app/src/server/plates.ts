@@ -918,3 +918,66 @@ export async function slicerReady(timeoutMs = 5 * 60_000): Promise<boolean> {
 }
 
 export type { Db };
+
+/* ---------- taking copies off plates ---------- */
+
+/** Everything a slice leaves on a plate: cleared when what it was sliced from changes. */
+const NO_SLICE = {
+  thumbPath: null,
+  printPicturePath: null,
+  printPictureSmallPath: null,
+  outputPath: null,
+  outputBytes: null,
+  grams: null,
+  seconds: null,
+  plateCount: null,
+  supportUsed: null,
+  warnings: null,
+  reach: null,
+  error: null,
+  errorDetail: null,
+  printError: null,
+  taskName: null,
+  progress: null,
+  slicedAt: null,
+  sentAt: null,
+  finishedAt: null,
+  sendOptions: null,
+  sendError: null,
+} as const;
+
+/** Plates that never went to a printer: their copies can be taken off without touching a print. */
+export const UNSENT_PLATE_STATUSES = ["draft", "slicing", "ready", "failed"] as const satisfies readonly PlateStatus[];
+
+/**
+ * Take every copy of these parts off the given plates (or, with no list, off every plate). A plate left empty
+ * is deleted; one not yet sent goes back to a draft with nothing left of its old slice. Returns the files to
+ * remove once the transaction commits. The caller locks and checks first: this does not ask what is printing.
+ */
+export async function takeOffPlates(tx: Tx, partIds: readonly string[], onlyUnsent = false): Promise<string[]> {
+  if (!partIds.length) return [];
+  const unsent = onlyUnsent ? inArray(plates.status, UNSENT_PLATE_STATUSES) : undefined;
+  const touched = new Set<string>();
+  for (const p of await tx.selectDistinct({ id: plates.id }).from(plateObjects).innerJoin(plates, eq(plates.id, plateObjects.plateId)).where(and(inArray(plateObjects.partId, partIds), unsent))) touched.add(p.id);
+  for (const p of await tx.selectDistinct({ id: plates.id }).from(plateParts).innerJoin(plates, eq(plates.id, plateParts.plateId)).where(and(inArray(plateParts.partId, partIds), unsent))) touched.add(p.id);
+  if (!touched.size) return [];
+  const ids = [...touched];
+  await tx.delete(plateObjects).where(and(inArray(plateObjects.partId, partIds), inArray(plateObjects.plateId, ids)));
+  await tx.delete(plateParts).where(and(inArray(plateParts.partId, partIds), inArray(plateParts.plateId, ids)));
+  const gone: string[] = [];
+  for (const plateId of ids) {
+    const [plate] = await tx.select().from(plates).where(eq(plates.id, plateId)).for("update");
+    if (!plate) continue;
+    const [left] = await tx.select({ n: count() }).from(plateObjects).where(eq(plateObjects.plateId, plateId));
+    const files = [plate.thumbPath, plate.printPicturePath, plate.printPictureSmallPath, plate.outputPath].filter((f): f is string => !!f);
+    if (!left?.n) {
+      await tx.delete(plates).where(eq(plates.id, plateId));
+      gone.push(...files);
+    } else if ((UNSENT_PLATE_STATUSES as readonly PlateStatus[]).includes(plate.status)) {
+      // What it was sliced from has changed: back to a draft with nothing left of the old slice, as editing it does.
+      await tx.update(plates).set({ status: "draft", revision: plate.revision + 1, ...NO_SLICE }).where(eq(plates.id, plateId));
+      gone.push(...files);
+    }
+  }
+  return gone;
+}

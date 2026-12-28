@@ -198,7 +198,7 @@ export function toPartView(jobCode: string, part: LoadedJob["parts"][number]): P
     counts,
     copies,
     plates: [...plateMap.values()],
-    rejected: part.rejectedAt ? { reason: part.rejectReason ?? "", at: part.rejectedAt.toISOString() } : null,
+    rejected: part.rejectedAt ? { reason: part.rejectReason ?? "", at: part.rejectedAt.toISOString(), byOwner: part.cancelledByOwner } : null,
   };
 }
 

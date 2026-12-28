@@ -8,7 +8,7 @@ import type { JobView } from "@shared/api";
 import { placeInLine } from "@shared/format";
 import { JOB_STATUS_HINT } from "@shared/progress";
 
-import { asWaiting, canWithdraw, copiesOf, isMoving, plural, rejectedFiles, thumbOf } from "./words";
+import { asWaiting, canWithdraw, copiesOf, isMoving, plural, rejectedFiles, cancelledFiles, thumbOf } from "./words";
 
 /** One of your prints: pictures, code, name, status and where it stands. The whole card opens it; right-click for Cancel and Copy. */
 export function JobCard({ job, fresh, onOpen, onCancel, draw }: { job: JobView; fresh?: boolean; onOpen: () => void; /** Asks first. Only offered while it can still be cancelled. */ onCancel?: () => void; draw: (part: Thumbable) => void }) {
@@ -24,6 +24,7 @@ export function JobCard({ job, fresh, onOpen, onCancel, draw }: { job: JobView; 
   );
   const moving = isMoving(job);
   const out = rejectedFiles(job);
+  const dropped = cancelledFiles(job);
   // Why it is not printing: the admin's reason for the whole print, else the first rejected file's. Admins may give none.
   const why = job.remarks?.trim() || job.parts.map((p) => p.rejected?.reason.trim()).find(Boolean);
   return (
@@ -53,6 +54,7 @@ export function JobCard({ job, fresh, onOpen, onCancel, draw }: { job: JobView; 
             {plural(copiesOf(job), "copy", "copies")}
           </span>
           {out > 0 && <WarnTag>{out === 1 ? "1 file rejected" : `${out} files rejected`}</WarnTag>}
+          {dropped > 0 && <span className="text-[0.84rem] text-quiet">{dropped === 1 ? "1 file cancelled" : `${dropped} files cancelled`}</span>}
         </div>
 
         {job.status === "rejected" ? (

@@ -132,7 +132,8 @@ export type PartView = {
   /** The plates it is on, failed and taken-apart ones included, with how many copies. */
   plates: Array<PlateRef & { copies: number }>;
   /** An admin would not print this file, and why. Its copies count for nothing. */
-  rejected: { reason: string; at: string } | null;
+  /** Out of the job: rejected by an admin, or cancelled by its owner (`byOwner`). */
+  rejected: { reason: string; at: string; byOwner?: boolean } | null;
 };
 
 export type JobView = {

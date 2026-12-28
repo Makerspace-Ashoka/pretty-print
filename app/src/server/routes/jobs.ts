@@ -10,14 +10,14 @@ import { announce } from "@server/events";
 import { HttpError, body, notFound, signedIn, viewer } from "@server/http";
 import { withCode } from "@server/ids";
 import { warmPieces } from "@server/part-pieces";
-import { PAGE_SIZE, findJob, listJobs, toJobView, viewJobByCode, weighPart } from "@server/jobs";
-import { inTransaction } from "@server/plates";
+import { PAGE_SIZE, findJob, listJobs, toJobView, viewJobByCode, weighPart, type LoadedJob } from "@server/jobs";
+import { inTransaction, takeOffPlates, type Tx } from "@server/plates";
 import { MODEL_PATH_RE, STEP_PATH_RE, dataPath, removeStored } from "@server/storage";
 import type { AddPartsInput, JobQuery, JobUpdate, NewJobInput, PartRejection, PartUpdate } from "@shared/api";
 import { choosableColour, choosableFilament, colourOf } from "@shared/filaments";
 import { canSlice } from "@shared/roles";
-import { HOLDING_PLATE_STATUSES, JOB_FILTERS, PLATE_COUNTS_AS } from "@shared/progress";
-import { SETTABLE_JOB_STATES, WITHDRAWABLE_JOB_STATES, type JobState } from "@shared/status";
+import { HOLDING_PLATE_STATUSES, JOB_FILTERS, SENT_PLATE_STATUSES } from "@shared/progress";
+import { SETTABLE_JOB_STATES, WITHDRAWABLE_JOB_STATES, type JobState, type PlateStatus } from "@shared/status";
 
 const Size = z.object({ x: z.number().nonnegative(), y: z.number().nonnegative(), z: z.number().nonnegative() });
 
@@ -103,6 +103,66 @@ const SETTLED: Partial<Record<JobState, string>> = { done: "done", withdrawn: "c
 function refuseIfSettled(job: { code: string; state: JobState }) {
   const word = SETTLED[job.state];
   if (word) throw new HttpError(409, `${job.code} is ${word}, so its files cannot change now.`);
+}
+
+/** Plates that went to a printer: a copy on one is in a print (or waits on that plate) and cannot be taken off from here. */
+const WITH_PRINTER: readonly PlateStatus[] = SENT_PLATE_STATUSES;
+const PRINTING_NOW: readonly PlateStatus[] = ["sending", "printing"];
+
+/**
+ * Why a part cannot be taken out of its job now, or null: a copy of it is printing or printed (by a printer or by
+ * hand). Copies only laid out on plates that never went to a printer are fine: they come off.
+ */
+function whyPartStays(jobCode: string, part: Holding, verb: string): string | null {
+  const code = `${jobCode}-${part.n}`;
+  if (part.objects.some((o) => PRINTING_NOW.includes(o.plateStatus))) return `${code} is printing, so it cannot be ${verb} now.`;
+  if (part.printedByHand > 0 || part.objects.some((o) => WITH_PRINTER.includes(o.plateStatus))) return `Some of ${code} is already printed, so it cannot be ${verb}.`;
+  return null;
+}
+
+/** A job's copies that are on a printer right now. */
+const printingNow = (parts: readonly Holding[]) => parts.reduce((n, p) => n + p.objects.filter((o) => PRINTING_NOW.includes(o.plateStatus)).length, 0);
+
+/**
+ * Take one part out of its job: off every plate not yet sent, and out of the count. When no other file is left in
+ * play the whole job goes with it: rejected, or cancelled when its owner did it.
+ */
+async function takePartOut(loaded: LoadedJob, part: LoadedJob["parts"][number], out: { reason: string | null; byOwner: boolean }, verb: string) {
+  const gone = await inTransaction(async (tx) => {
+    // Locked like claimCopies does, so a plate cannot take or send its copies meanwhile.
+    await tx.select({ id: jobParts.id }).from(jobParts).where(eq(jobParts.jobId, loaded.job.id)).for("update");
+    const now = (await holdingsNow(tx, loaded.job.id)).find((p) => p.id === part.id);
+    const why = now && whyPartStays(loaded.job.code, now, verb);
+    if (why) throw new HttpError(409, why);
+    const files = await takeOffPlates(tx, [part.id], true);
+    await tx
+      .update(jobParts)
+      .set({ rejectedAt: part.rejectedAt ?? new Date(), rejectReason: out.reason, cancelledByOwner: out.byOwner })
+      .where(eq(jobParts.id, part.id));
+    const everyFile = loaded.parts.every((p) => p.id === part.id || p.rejectedAt);
+    const state = out.byOwner ? "withdrawn" : "rejected";
+    if (everyFile && loaded.job.state !== state) await tx.update(jobs).set({ state, remarks: null, stateChangedAt: new Date() }).where(eq(jobs.id, loaded.job.id));
+    else await tx.update(jobs).set({ updatedAt: new Date() }).where(eq(jobs.id, loaded.job.id));
+    return files;
+  });
+  for (const f of gone) removeStored(f);
+  announce("jobs", "queue", "plates");
+}
+
+type Holding = { n: number; printedByHand: number; objects: ReadonlyArray<{ plateStatus: PlateStatus }> };
+
+/** A job's parts and the plates their own copies are on, read again inside a transaction after the lock. */
+async function holdingsNow(tx: Tx, jobId: string): Promise<Array<Holding & { id: string }>> {
+  const [parts, rows] = await Promise.all([
+    tx.select({ id: jobParts.id, n: jobParts.n, printedByHand: jobParts.printedByHand }).from(jobParts).where(eq(jobParts.jobId, jobId)),
+    tx
+      .select({ partId: plateObjects.partId, plateStatus: plates.status })
+      .from(plateObjects)
+      .innerJoin(plates, eq(plates.id, plateObjects.plateId))
+      .innerJoin(jobParts, eq(jobParts.id, plateObjects.partId))
+      .where(and(eq(jobParts.jobId, jobId), eq(plateObjects.extra, false))),
+  ]);
+  return parts.map((p) => ({ ...p, objects: rows.filter((r) => r.partId === p.id) }));
 }
 
 const PartChange = z
@@ -205,7 +265,8 @@ export const jobRoutes = new Hono()
    * Change what a job is. Admins: approve it (into the queue), put it back in
    * review or in the queue, reject it (with words for the owner, if they
    * like), mark it done, or cancel it ("withdrawn"). Owners: cancel their own
-   * while none of it is on a plate or printed.
+   * while none of it is printing or printed. Rejecting, cancelling or sending it
+   * back to review takes its copies off plates that have not gone to a printer.
    */
   .patch("/:code", async (c) => {
     const who = await viewer(c);
@@ -213,35 +274,69 @@ export const jobRoutes = new Hono()
     if (!loaded) throw notFound();
     const { state, remarks } = await body(c, Update);
     const view = toJobView(loaded, new Map());
-    const onPlates = view.counts.planned + view.counts.printing;
+    const leaving = state === "rejected" || state === "withdrawn" || state === "review";
 
     if (who.role !== "admin") {
       if (state !== "withdrawn") throw notFound();
       if (!(WITHDRAWABLE_JOB_STATES as readonly JobState[]).includes(loaded.job.state)) throw new HttpError(409, "It is already out of the queue, so there is nothing to cancel.");
-      if (onPlates + view.counts.printed > 0) throw new HttpError(409, "Some of it is already on a plate, so ask an admin to cancel it.");
+      if (view.counts.printing + view.counts.printed > 0) throw new HttpError(409, "Some of it is already printing or printed. Cancel the files that are not instead.");
     } else if (state === "rejected" && loaded.job.state === "rejected") {
       throw new HttpError(409, "It is already rejected.");
-    } else if ((state === "rejected" || state === "withdrawn" || state === "review") && onPlates > 0) {
-      // Plates only hold copies of approved jobs.
-      throw new HttpError(409, `${onPlates === 1 ? "A copy is" : `${onPlates} copies are`} on a plate. Take ${onPlates === 1 ? "it" : "them"} off first.`);
     } else if ((state === "review" || state === "active") && loaded.parts.every((p) => p.rejectedAt)) {
       throw new HttpError(409, "Every file in it was rejected, so there is nothing to print. Put one back first.");
     }
+    const printing = leaving ? printingNow(loaded.parts) : 0;
+    if (printing > 0) {
+      const n = printing;
+      throw new HttpError(409, `${n === 1 ? "A copy is" : `${n} copies are`} printing right now. Stop ${n === 1 ? "it" : "them"} first, or reject the files that are not printing.`);
+    }
 
-    await db
-      .update(jobs)
-      // Remarks say why it was rejected, so they go when it is anything else.
-      .set({ state, remarks: state === "rejected" ? remarks || null : null, stateChangedAt: new Date() })
-      .where(eq(jobs.id, loaded.job.id));
-    announce("jobs", "queue");
+    const gone = await inTransaction(async (tx) => {
+      await tx.select({ id: jobParts.id }).from(jobParts).where(eq(jobParts.jobId, loaded.job.id)).for("update");
+      let files: string[] = [];
+      if (leaving) {
+        if (printingNow(await holdingsNow(tx, loaded.job.id)) > 0) throw new HttpError(409, "A copy has just started printing. Stop it first.");
+        files = await takeOffPlates(
+          tx,
+          loaded.parts.map((p) => p.id),
+          true,
+        );
+      }
+      await tx
+        .update(jobs)
+        // Remarks say why it was rejected, so they go when it is anything else.
+        .set({ state, remarks: state === "rejected" ? remarks || null : null, stateChangedAt: new Date() })
+        .where(eq(jobs.id, loaded.job.id));
+      return files;
+    });
+    for (const f of gone) removeStored(f);
+    announce("jobs", "queue", "plates");
     return c.json(await viewJobByCode(loaded.job.code, who));
   })
 
   /**
-   * An admin rejects one file: it will not be printed, and its owner sees why
-   * if the admin said. The rest of the job carries on. Rejecting the last
-   * file still in play rejects the whole job. Not while any of its copies are
-   * on a plate.
+   * The owner cancels one file of their print, while none of it is printing or printed: the rest carries on, even
+   * if some of it is approved, on a plate or printing. Its copies come off plates not yet sent. Cancelling the last
+   * file still in play cancels the whole print.
+   */
+  .put("/:code/parts/:n/cancellation", async (c) => {
+    const who = await viewer(c);
+    const loaded = await findJob(c.req.param("code"), who);
+    const n = Number(c.req.param("n"));
+    const part = loaded?.parts.find((p) => p.n === n);
+    if (!loaded || !part || loaded.job.ownerId !== who.id) throw notFound();
+    if (!(WITHDRAWABLE_JOB_STATES as readonly JobState[]).includes(loaded.job.state)) throw new HttpError(409, `${loaded.job.code} is out of the queue, so there is nothing to cancel.`);
+    if (part.rejectedAt) throw new HttpError(409, part.cancelledByOwner ? "It is already cancelled." : "An admin already rejected it, so it will not be printed.");
+    const why = whyPartStays(loaded.job.code, part, "cancelled");
+    if (why) throw new HttpError(409, why);
+    await takePartOut(loaded, part, { reason: null, byOwner: true }, "cancelled");
+    return c.json(await viewJobByCode(loaded.job.code, who));
+  })
+
+  /**
+   * An admin rejects one file, even after the job was approved: it will not be printed, and its owner sees why if
+   * the admin said. The rest of the job carries on. Its copies come off plates that have not gone to a printer;
+   * not while a copy is printing or printed. Rejecting the last file still in play rejects the whole job.
    */
   .put("/:code/parts/:n/rejection", async (c) => {
     const who = await viewer(c);
@@ -252,20 +347,9 @@ export const jobRoutes = new Hono()
     if (!loaded || !part) throw notFound();
     const { reason } = await body(c, Rejection);
     refuseIfSettled(loaded.job);
-    const held = part.objects.filter((o) => PLATE_COUNTS_AS[o.plateStatus]).length;
-    if (held > 0) throw new HttpError(409, `${held === 1 ? "A copy of it is" : `${held} copies of it are`} on a plate. Take ${held === 1 ? "it" : "them"} off first.`);
-
-    const everyFile = loaded.parts.every((p) => p.id === part.id || p.rejectedAt);
-    await db.transaction(async (tx) => {
-      await tx
-        .update(jobParts)
-        .set({ rejectedAt: part.rejectedAt ?? new Date(), rejectReason: reason || null })
-        .where(eq(jobParts.id, part.id));
-      if (everyFile && loaded.job.state !== "rejected") {
-        await tx.update(jobs).set({ state: "rejected", remarks: null, stateChangedAt: new Date() }).where(eq(jobs.id, loaded.job.id));
-      }
-    });
-    announce("jobs", "queue", "plates");
+    const why = whyPartStays(loaded.job.code, part, "rejected");
+    if (why) throw new HttpError(409, why);
+    await takePartOut(loaded, part, { reason: reason || null, byOwner: false }, "rejected");
     return c.json(await viewJobByCode(loaded.job.code, who));
   })
 
@@ -283,7 +367,7 @@ export const jobRoutes = new Hono()
     refuseIfSettled(loaded.job);
     if (part.rejectedAt) {
       await db.transaction(async (tx) => {
-        await tx.update(jobParts).set({ rejectedAt: null, rejectReason: null }).where(eq(jobParts.id, part.id));
+        await tx.update(jobParts).set({ rejectedAt: null, rejectReason: null, cancelledByOwner: false }).where(eq(jobParts.id, part.id));
         if (loaded.job.state === "rejected") await tx.update(jobs).set({ state: "review", remarks: null, stateChangedAt: new Date() }).where(eq(jobs.id, loaded.job.id));
       });
       announce("jobs", "queue", "plates");
@@ -394,51 +478,7 @@ export const jobRoutes = new Hono()
           .where(inArray(plateObjects.partId, ids));
         const busy = onPlates.find((p) => p.status === "sending" || p.status === "printing");
         if (busy) throw new HttpError(409, `${job.code} is printing on ${busy.name}. Stop it first.`);
-        const touched = new Set<string>(onPlates.map((p) => p.id));
-        for (const p of await tx.selectDistinct({ id: plateParts.plateId }).from(plateParts).where(inArray(plateParts.partId, ids))) touched.add(p.id);
-        await tx.delete(plateObjects).where(inArray(plateObjects.partId, ids));
-        await tx.delete(plateParts).where(inArray(plateParts.partId, ids));
-        for (const plateId of touched) {
-          const [plate] = await tx.select().from(plates).where(eq(plates.id, plateId)).for("update");
-          if (!plate) continue;
-          const [left] = await tx.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(plateObjects).where(eq(plateObjects.plateId, plateId));
-          const files = [plate.thumbPath, plate.printPicturePath, plate.printPictureSmallPath, plate.outputPath].filter((f): f is string => !!f);
-          if (!left?.n) {
-            await tx.delete(plates).where(eq(plates.id, plateId));
-            gone.push(...files);
-          } else if (plate.status === "draft" || plate.status === "slicing" || plate.status === "ready") {
-            // What it was sliced from has changed: back to a draft with nothing left of the old slice, as editing it does.
-            await tx
-              .update(plates)
-              .set({
-                status: "draft",
-                revision: plate.revision + 1,
-                thumbPath: null,
-                printPicturePath: null,
-                printPictureSmallPath: null,
-                outputPath: null,
-                outputBytes: null,
-                grams: null,
-                seconds: null,
-                plateCount: null,
-                supportUsed: null,
-                warnings: null,
-                reach: null,
-                error: null,
-                errorDetail: null,
-                printError: null,
-                taskName: null,
-                progress: null,
-                slicedAt: null,
-                sentAt: null,
-                finishedAt: null,
-                sendOptions: null,
-                sendError: null,
-              })
-              .where(eq(plates.id, plateId));
-            gone.push(...files);
-          }
-        }
+        gone.push(...(await takeOffPlates(tx, ids)));
         // Pieces and wholes point at each other: let go of that first so neither blocks the delete.
         await tx.update(jobParts).set({ splitFrom: null }).where(inArray(jobParts.id, ids));
         for (const p of parts) for (const f of [p.modelPath, p.sourcePath, p.thumbPath]) if (f) modelFiles.add(f);

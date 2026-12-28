@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 
-import { useJob, useUpdateJob } from "@client/lib/api";
+import { useCancelPart, useJob, useUpdateJob } from "@client/lib/api";
 import { IdChip, JobBadge, PlateBadge, WarnTag } from "@client/ui/badge";
 import { Button } from "@client/ui/button";
 import { Dialog, Drawer } from "@client/ui/overlay";
@@ -14,7 +14,7 @@ import { formatGrams, formatSize, placeInLine, relativeTime } from "@shared/form
 import { JOB_STATUS_HINT } from "@shared/progress";
 
 import { useDrawPart } from "./pictures";
-import { asWaiting, canWithdraw, hidePlates, isMoving, plural, runLabel, runsOf, thumbOf } from "./words";
+import { asWaiting, canCancelPart, canWithdraw, hidePlates, isMoving, othersInPlay, plural, runLabel, runsOf, thumbOf } from "./words";
 
 /** Everything about one of your prints: each part, where every copy is, and Cancel while it is still only waiting. */
 export function JobDrawer({ job: picked, onClose }: { job: JobView | null; onClose: () => void }) {
@@ -42,7 +42,7 @@ export function JobDrawer({ job: picked, onClose }: { job: JobView | null; onClo
         footer={
           job && canWithdraw(job) ? (
             <>
-              <span className="mr-auto text-[0.84rem] text-quiet">Changed your mind? You can cancel it while it waits.</span>
+              <span className="mr-auto text-[0.84rem] text-quiet">Changed your mind? You can cancel it while none of it is printing.</span>
               <Button kind="danger" icon="trash" onClick={() => setAsking(true)}>
                 Cancel print
               </Button>
@@ -59,6 +59,7 @@ export function JobDrawer({ job: picked, onClose }: { job: JobView | null; onClo
 
 function Body({ job }: { job: JobView }) {
   const draw = useDrawPart(job.parts);
+  const [cancelling, setCancelling] = useState<PartView | null>(null);
   const showProgress = isMoving(job) || (job.status === "done" && job.counts.printed > 0);
   // Only plates that went to a printer: ones still being laid out are never mentioned.
   const printingPlates = job.plates.filter((p) => p.status === "sending" || p.status === "printing" || p.status === "printed");
@@ -105,10 +106,17 @@ function Body({ job }: { job: JobView }) {
       <Block title="Parts" aside={plural(job.parts.length, "part")}>
         <ul className="m-0 flex list-none flex-col gap-3 p-0">
           {job.parts.map((part) => (
-            <PartCard key={part.id} part={part} draw={draw} stopped={job.state !== "active" && job.state !== "review"} />
+            <PartCard
+              key={part.id}
+              part={part}
+              draw={draw}
+              stopped={job.state !== "active" && job.state !== "review"}
+              onCancel={canCancelPart(job, part) && (job.parts.length > 1 || !canWithdraw(job)) ? () => setCancelling(part) : undefined}
+            />
           ))}
         </ul>
       </Block>
+      <CancelPartDialog job={job} part={cancelling} onClose={() => setCancelling(null)} />
 
       {printingPlates.length > 0 && (
         <Block title="Plates" aside={plural(printingPlates.length, "plate")}>
@@ -159,7 +167,19 @@ function Block({ title, aside, children }: { title: string; aside?: ReactNode; c
   );
 }
 
-function PartCard({ part, draw, stopped }: { part: PartView; draw: (part: Thumbable) => void; /** Rejected or cancelled: waiting copies will not print. */ stopped: boolean }) {
+function PartCard({
+  part,
+  draw,
+  stopped,
+  onCancel,
+}: {
+  part: PartView;
+  draw: (part: Thumbable) => void;
+  /** Rejected or cancelled: waiting copies will not print. */
+  stopped: boolean;
+  /** Cancel just this file, while none of it is printing. */
+  onCancel?: () => void;
+}) {
   return (
     <li className="px flex flex-col gap-3 bg-card p-3.5 [--px-c:var(--color-rule)]">
       <div className="flex gap-3.5">
@@ -172,6 +192,11 @@ function PartCard({ part, draw, stopped }: { part: PartView; draw: (part: Thumba
             <div className="flex flex-wrap items-center gap-x-2 text-[0.8rem]">
               <IdChip code={part.code} copy={false} />
               {part.size && <span className="font-mono text-[0.78rem] text-faint">{formatSize(part.size)}</span>}
+              {onCancel && (
+                <Button size="s" kind="ghost" icon="trash" className="ml-auto" onClick={onCancel}>
+                  Cancel file
+                </Button>
+              )}
             </div>
           </div>
           <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-2 text-[0.88rem] sm:grid-cols-3">
@@ -196,7 +221,12 @@ function PartCard({ part, draw, stopped }: { part: PartView; draw: (part: Thumba
           </dl>
         </div>
       </div>
-      {part.rejected && (
+      {part.rejected?.byOwner ? (
+        <p className="m-0 flex items-center gap-1.5 text-[0.88rem] text-quiet">
+          <PixelIcon name="trash" size={12} />
+          You cancelled this file, so it will not be printed.
+        </p>
+      ) : part.rejected && (
         <div className="flex flex-col items-start gap-1.5 rounded-[7px_4px_8px_5px/5px_8px_4px_7px] border-[1.5px] border-dashed border-fail-deep bg-fail-wash px-3 py-2.5">
           <WarnTag>Rejected: not printing</WarnTag>
           <p className={`m-0 whitespace-pre-line text-[0.92rem] ${part.rejected.reason.trim() ? "" : "text-quiet"}`}>{part.rejected.reason.trim() || NO_REASON}</p>
@@ -302,6 +332,68 @@ export function CancelDialog({ job, open, onClose, onDone }: { job: JobView; ope
       <p className="m-0 text-quiet">
         <span className="font-semibold text-text">{job.title}</span> (<IdChip code={job.code} copy={false} />) will be cancelled{job.place != null ? " and lose its place in line" : ""}. To print it later, send it again.
       </p>
+      {error && (
+        <p role="alert" className="m-0 mt-4 flex items-start gap-1.5 text-[0.9rem] font-medium text-back-deep">
+          <PixelIcon name="warning" size={12} className="mt-[4px] flex-none" />
+          {error}
+        </p>
+      )}
+    </Dialog>
+  );
+}
+
+/** "Cancel this file?": the rest of the print carries on. The last file still in play takes the print with it. */
+function CancelPartDialog({ job, part: picked, onClose }: { job: JobView; part: PartView | null; onClose: () => void }) {
+  // Keep the last one on screen while the dialog closes.
+  const [last, setLast] = useState(picked);
+  if (picked && picked !== last) setLast(picked);
+  const part = picked ?? last;
+  const cancel = useCancelPart();
+  const toast = useToast();
+  const [error, setError] = useState<string | null>(null);
+  const close = () => {
+    setError(null);
+    cancel.reset();
+    onClose();
+  };
+  const whole = part ? othersInPlay(job, part) === 0 : false;
+  return (
+    <Dialog
+      open={Boolean(picked)}
+      onClose={close}
+      title="Cancel this file?"
+      footer={
+        <>
+          <Button onClick={close}>Keep it</Button>
+          <Button
+            kind="danger"
+            icon="trash"
+            busy={cancel.isPending && "Cancelling"}
+            onClick={() =>
+              part &&
+              cancel.mutate(
+                { code: job.code, n: part.n },
+                {
+                  onSuccess: close,
+                  onError: (e) => {
+                    setError(e.message);
+                    toast.oops(e);
+                  },
+                },
+              )
+            }
+          >
+            Cancel file
+          </Button>
+        </>
+      }
+    >
+      {part && (
+        <p className="m-0 text-quiet">
+          <span className="font-semibold text-text">{part.modelName}</span> (<IdChip code={part.code} copy={false} />) will not be printed.{" "}
+          {whole ? "It is the last file left, so the whole print is cancelled." : "The rest of the print carries on."}
+        </p>
+      )}
       {error && (
         <p role="alert" className="m-0 mt-4 flex items-start gap-1.5 text-[0.9rem] font-medium text-back-deep">
           <PixelIcon name="warning" size={12} className="mt-[4px] flex-none" />

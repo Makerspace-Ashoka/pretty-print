@@ -1,0 +1,1 @@
+ALTER TABLE "job_parts" ADD COLUMN "cancelled_by_owner" boolean DEFAULT false NOT NULL;

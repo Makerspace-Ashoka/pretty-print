@@ -352,7 +352,7 @@ function ReviewFiles({ job, current, onLook, onReject }: { job: JobView; current
               </button>
               <span className="tnum flex-none text-[0.8rem] text-quiet">× {p.quantity}</span>
               {p.rejected ? (
-                <span className="w-[5.5rem] flex-none text-right text-[0.8rem] font-semibold text-fail-deep">Rejected</span>
+                <span className={`w-[5.5rem] flex-none text-right text-[0.8rem] font-semibold ${p.rejected.byOwner ? "text-quiet" : "text-fail-deep"}`}>{p.rejected.byOwner ? "Cancelled" : "Rejected"}</span>
               ) : canRejectFile(job, p) && lock ? (
                 <Tip text={lock}>
                   <span className="inline-flex w-[5.5rem] flex-none justify-end" tabIndex={0} aria-label={`Reject ${p.modelName}: ${lock}`}>
@@ -479,8 +479,10 @@ function Rejected({ job, part }: { job: JobView; part: PartView }) {
   return (
     <div className="flex flex-wrap items-start gap-3 rounded-[7px_4px_8px_5px/5px_8px_4px_7px] border-[1.5px] border-dashed border-fail-deep bg-fail-wash px-4 py-3">
       <div className="min-w-0 flex-1">
-        <WarnTag>Rejected</WarnTag>
-        {part.rejected!.reason?.trim() ? (
+        <WarnTag>{part.rejected!.byOwner ? "Cancelled by its owner" : "Rejected"}</WarnTag>
+        {part.rejected!.byOwner ? (
+          <p className="mt-1.5 text-[0.94rem]">Its owner took this file out. None of its copies will be printed.</p>
+        ) : part.rejected!.reason?.trim() ? (
           <>
             <p className="mt-1.5 whitespace-pre-line text-[0.94rem]">{part.rejected!.reason}</p>
             <p className="mt-1 text-[0.82rem] text-quiet">Its owner sees this. None of its copies will be printed.</p>
@@ -763,7 +765,7 @@ function Actions({ job, onReject }: { job: JobView; onReject: (job: RejectTarget
     return (
       <>
         <RejectPrintButton job={job} onReject={onReject} />
-        <span className="mr-auto text-[0.86rem] text-quiet">{out > 0 ? `${plural(out, "file")} rejected, left out.` : ""}</span>
+        <span className="mr-auto text-[0.86rem] text-quiet">{out > 0 ? `${plural(out, "file")} left out.` : ""}</span>
         <Button kind="main" size="l" icon="check" onClick={() => setState("active")} busy={doing === "active" && "Approving"}>
           {out > 0 ? `Approve the other ${plural(job.parts.length - out, "file")}` : "Approve"}
         </Button>

@@ -21,8 +21,15 @@ export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n ==
 /** Nothing more will happen to it: done, rejected or cancelled ("withdrawn" in the API). */
 export const isFinished = (job: Pick<JobView, "status">) => job.status === "done" || job.status === "rejected" || job.status === "withdrawn";
 
-/** The owner may cancel it while it is in review or in the queue and none of it is on a plate. The server checks too. */
-export const canWithdraw = (job: JobView) => (job.state === "review" || job.state === "active") && job.counts.planned + job.counts.printing + job.counts.printed === 0;
+/** The owner may cancel it while it is in review or in the queue and none of it is printing or printed. The server checks too. */
+export const canWithdraw = (job: JobView) => (job.state === "review" || job.state === "active") && job.counts.printing + job.counts.printed === 0;
+
+/** The owner may cancel one file of it while that file is still in play and none of its copies is printing or printed, whatever the rest is doing. */
+export const canCancelPart = (job: JobView, part: PartView) =>
+  (job.state === "review" || job.state === "active") && !part.rejected && part.counts.printing + part.counts.printed === 0 && part.printedByHand === 0;
+
+/** The other files still in play: none left means cancelling this one cancels the print. */
+export const othersInPlay = (job: JobView, part: PartView) => job.parts.filter((p) => p.id !== part.id && !p.rejected).length;
 
 /** Some copies printing or printed, not all printed: worth a progress bar. */
 export const isMoving = (job: JobView) => job.state === "active" && job.counts.printing + job.counts.printed > 0 && job.counts.printed < job.counts.total;
@@ -34,8 +41,11 @@ export const isMoving = (job: JobView) => job.state === "active" && job.counts.p
 export const asWaiting = <C extends { planned: number; waiting: number }>(c: C): C => ({ ...c, waiting: c.waiting + c.planned, planned: 0 });
 export const hidePlates = (copies: CopyView[]): CopyView[] => copies.map((c) => (c.state === "planned" ? { state: "waiting", plate: null, objectCode: null } : c));
 
-/** Files an admin would not print, unless every one was (the status says that). */
-export const rejectedFiles = (job: JobView) => (job.status === "rejected" ? 0 : job.parts.filter((p) => p.rejected).length);
+/** Files an admin would not print, unless every one was (the status says that). Files the owner cancelled are not counted. */
+export const rejectedFiles = (job: JobView) => (job.status === "rejected" ? 0 : job.parts.filter((p) => p.rejected && !p.rejected.byOwner).length);
+
+/** Files the owner cancelled, unless the whole print is cancelled (the status says that). */
+export const cancelledFiles = (job: JobView) => (job.status === "withdrawn" ? 0 : job.parts.filter((p) => p.rejected?.byOwner).length);
 
 /** Copies that will be printed: a rejected file's do not count, unless the whole print was rejected (then it is what was asked for). */
 export const copiesOf = (job: JobView) => job.parts.reduce((n, p) => n + (p.rejected && job.status !== "rejected" ? 0 : p.quantity), 0);
