@@ -1,0 +1,53 @@
+# Only does anything in the fork Makerspace-Ashoka/pretty-print (it is switched
+# off in the original repo). Moves the fork's main up to the original's, never
+# merging, and when it moved, deploys it on our server: see deploy/README.md.
+name: Sync with the original repo
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    if: github.repository == 'Makerspace-Ashoka/pretty-print' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      moved: ${{ steps.move.outputs.moved }}
+    steps:
+      - name: Move main up to the original repo's
+        id: move
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORIGINAL: SanchakGarg
+        run: |
+          own=$(gh api "repos/$GITHUB_REPOSITORY/compare/$ORIGINAL:main...main" -q .ahead_by)
+          if [ "$own" != 0 ]; then
+            echo "::error::This fork's main has $own commit(s) the original does not. Nothing was changed: see deploy/README.md."
+            exit 1
+          fi
+          # With no commits of its own this can only fast-forward.
+          result=$(gh api --method POST "repos/$GITHUB_REPOSITORY/merge-upstream" -f branch=main -q .merge_type)
+          echo "Result: $result"
+          if [ "$result" != none ]; then echo "moved=true" >> "$GITHUB_OUTPUT"; fi
+
+  # On our own server. Its runner takes no other workflow, and as root can only
+  # start this one service. Nothing is checked out here: the service pulls main.
+  deploy:
+    needs: sync
+    if: needs.sync.outputs.moved == 'true' || github.event_name != 'schedule'
+    runs-on: [self-hosted, pretty-print-deploy]
+    timeout-minutes: 120
+    permissions: {}
+    # One at a time. A newer one takes the place of one still waiting, and deploys the newest main.
+    concurrency:
+      group: deploy
+    steps:
+      - name: Deploy main
+        run: sudo /usr/bin/systemctl start pretty-print-deploy.service
