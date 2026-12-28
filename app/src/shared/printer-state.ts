@@ -21,6 +21,8 @@ export type AmsTray = {
   /** Percent left, when the AMS knows (Bambu spools). */
   remain: number | null;
   name: string | null;
+  /** The colour in words ("Orange"), when the printer, a profile or Bambu's list names it (server/colour-names.ts). */
+  colourName?: string | null;
 };
 
 export type NozzleReading = {
@@ -54,7 +56,7 @@ export type ToolheadReading = {
   temp: number | null;
   target: number | null;
   active: boolean;
-  filament: { type: string | null; colour: string | null; name: string | null } | null;
+  filament: { type: string | null; colour: string | null; name: string | null; colourName?: string | null } | null;
   /** On a toolchanger: sitting in its dock (true) or on the carriage (false). Null when the printer does not say. */
   parked?: boolean | null;
   /** The printer's own word for where it is ("PARKED", and others when picked). */

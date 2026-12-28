@@ -9,6 +9,7 @@ const tray = (n: number, type: string | null, colourHex: string | null, match: T
   type,
   colourHex,
   colourStops: null,
+  colourName: null,
   extruder,
   infoIdx: null,
   match,

@@ -461,7 +461,7 @@ export class MoonrakerLink implements Link {
       if (!out.toolheads?.length) {
         const f = report?.filament ?? null;
         out.trays = report
-          ? [{ index: 254, unit: -1, slot: 0, extruder: 0, type: f?.type ?? null, colour: f?.colour ?? null, name: f ? [f.brand, f.colourName].filter(Boolean).join(" ") || null : null, infoIdx: null, remain: null }]
+          ? [{ index: 254, unit: -1, slot: 0, extruder: 0, type: f?.type ?? null, colour: f?.colour ?? null, name: f ? [f.brand, f.colourName].filter(Boolean).join(" ") || null : null, colourName: f?.colourName ?? null, infoIdx: null, remain: null }]
           : [];
         out.trayNow = f && (out.gcodeState === "RUNNING" || out.gcodeState === "PAUSE") ? 254 : null;
       }

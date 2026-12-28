@@ -37,6 +37,8 @@ export type Spool = {
   colourHex: string | null;
   /** A multicolour spool's colours, when the printer reports more than one. */
   colourStops: string[] | null;
+  /** The colour in words, when something names it. */
+  colourName?: string | null;
   /** The filament profile it matched, when it matched one. */
   profileName: string | null;
   colourId: string | null;
@@ -62,6 +64,7 @@ export function spoolsOf(printer: Pick<Printer, "trays">, { empty = false }: { e
       type: t.type,
       colourHex: t.colourHex ?? null,
       colourStops: t.colourStops ?? null,
+      colourName: t.colourName ?? null,
       profileName: t.profileName,
       colourId: t.colourId,
     };

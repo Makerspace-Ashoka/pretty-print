@@ -20,6 +20,8 @@ export type FilamentSource = {
   /** "#RRGGBB", or null when empty. */
   colour: string | null;
   name: string | null;
+  /** The colour in words, when something names it. */
+  colourName?: string | null;
   /** Percent left, when the printer knows. */
   remain: number | null;
   /** Where it sits, in words: "AMS 1 · slot 3", "External spool". Empty for a toolhead. */
@@ -102,6 +104,7 @@ export function nozzleChoices(printer: Look, live: PrinterState | null | undefin
               type: head.filament?.type ?? null,
               colour: head.filament?.colour ?? null,
               name: head.filament?.name ?? null,
+              colourName: head.filament?.colourName ?? null,
               remain: null,
               place: "",
               // A toolhead with no filament in it is empty, whatever it remembers.
@@ -127,6 +130,7 @@ export function nozzleChoices(printer: Look, live: PrinterState | null | undefin
         type: t.type,
         colour: t.colour,
         name: t.name,
+        colourName: t.colourName ?? null,
         remain: t.remain,
         place: placeOf(t, trays),
         loaded: Boolean(t.type),

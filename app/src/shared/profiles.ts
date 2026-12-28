@@ -77,6 +77,8 @@ export type TrayView = {
   colourHex: string | null;
   /** A multicolour spool's colours, as the AMS reports them (2 or more); null for one colour. */
   colourStops: string[] | null;
+  /** The colour in words, when something names it (server/colour-names.ts). */
+  colourName: string | null;
   /** Which nozzle or toolhead it feeds, the printer's own index (H2: 0 right, 1 left; U1: the toolhead). */
   extruder: number | null;
   infoIdx: string | null;

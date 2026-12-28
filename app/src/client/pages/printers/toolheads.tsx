@@ -19,6 +19,9 @@ import { onlineOf } from "./words";
 /** People count toolheads from 1: index 0 is T1. */
 export const toolheadLabel = (index: number) => `T${index + 1}`;
 
+/** "Magic Red · eSUN": the colour's name, then what the printer calls the filament. */
+const filamentWords = (t: ToolheadReading) => [t.filament?.colourName, t.filament?.name].filter(Boolean).join(" · ");
+
 const FEED_WORDS: Record<string, string> = { load_finish: "Loaded" };
 const feedWords = (feed: string) =>
   feed.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -53,7 +56,7 @@ export function Toolheads({
               <button
                 type="button"
                 onClick={() => setOpen(t.index)}
-                aria-label={`${label}, ${t.filament?.type ?? "empty"}${where ? `, ${where.toLowerCase()}` : ""}. Open its controls`}
+                aria-label={`${label}, ${t.filament?.type ?? "empty"}${t.filament?.colourName ? `, ${t.filament.colourName}` : ""}${where ? `, ${where.toLowerCase()}` : ""}. Open its controls`}
                 className="px flex w-full min-w-0 cursor-pointer flex-col items-stretch gap-1 bg-well p-2.5 text-left text-inherit hover:bg-card [--px-c:var(--color-rule)]"
                 style={
                   t.active
@@ -83,8 +86,8 @@ export function Toolheads({
                     {t.filament?.type ?? "Empty"}
                   </span>
                 </span>
-                <span className="truncate text-[0.78rem] text-quiet">
-                  {t.filament?.name ?? "\u00a0"}
+                <span className="line-clamp-2 text-[0.78rem] leading-tight text-quiet" title={filamentWords(t) || undefined}>
+                  {filamentWords(t) || "\u00a0"}
                 </span>
                 <span className="tnum flex items-baseline justify-between gap-1 font-mono text-[0.78rem] text-quiet">
                   <span>
@@ -187,7 +190,7 @@ function ToolheadDialog({
     <Dialog
       open
       onClose={onClose}
-      title={`${label}${t.filament ? ` · ${t.filament.type ?? ""}${t.filament.name ? ` ${t.filament.name}` : ""}` : " · Empty"}`}
+      title={`${label}${t.filament ? ` · ${t.filament.type ?? ""}${filamentWords(t) ? ` · ${filamentWords(t)}` : ""}` : " · Empty"}`}
       footer={
         <Button size="s" onClick={onClose}>
           Close

@@ -75,7 +75,7 @@ const P2S = {
   look: { base: "bambu-p2", extruders: 1, ams: true, spools: 0 },
   live: state({
     nozzles: [{ id: 0, temp: 28, target: 0, diameter: 0.4 }],
-    trays: [tray(0, 0, "PLA", "#1C1C1C", "PLA Basic", 90), tray(1, 0, "PETG", "#F5C400", "PETG HF", 20), tray(2, 0, null, null, null, null), tray(3, 0, "PLA", "#E8E8E8", "PLA Basic", null)],
+    trays: [tray(0, 0, "PLA", "#1C1C1C", "PLA Basic", 90), { ...tray(1, 0, "PETG", "#F5C400", "PETG HF", 20), colourName: "Lemon Yellow" }, tray(2, 0, null, null, null, null), tray(3, 0, "PLA", "#E8E8E8", "PLA Basic", null)],
   }),
 } as unknown as PrinterView;
 

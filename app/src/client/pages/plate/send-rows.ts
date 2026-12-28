@@ -130,7 +130,7 @@ export function rowWarning(row: SendRow | null, material: string, colourHex: str
   return row.source.tray == null ? (words?.replace(/^That tray/, "That toolhead").replace(/tray's/, "toolhead's") ?? null) : words;
 }
 
-/** The words of one row: "PLA Basic · AMS 1 · slot 3 · 80% left". */
+/** The words of one row: "PLA Basic", then "Orange · AMS 1 · slot 3 · 80% left". */
 export function rowWords(source: FilamentSource, unknown = false): { title: string; detail: string } {
   // Bambu names carry the type already ("PLA Basic"); a U1's do not ("Generic").
   const named = source.name && source.type && source.name.toUpperCase().includes(source.type.toUpperCase());
@@ -143,7 +143,9 @@ export function rowWords(source: FilamentSource, unknown = false): { title: stri
       : named
         ? source.name!
         : [source.type, source.name].filter(Boolean).join(" ");
-  const detail = [source.place, source.remain != null && source.loaded ? `${source.remain}% left` : null].filter(Boolean).join(" · ");
+  // Pretty Screen's name for a spool has the colour in it already.
+  const colour = source.loaded && source.colourName && !title.includes(source.colourName) ? source.colourName : null;
+  const detail = [colour, source.place, source.remain != null && source.loaded ? `${source.remain}% left` : null].filter(Boolean).join(" · ");
   return { title, detail };
 }
 
@@ -327,6 +329,8 @@ export type SendSource = {
   /** "AMS 1 · slot 3", "External spool"; empty for a toolhead. */
   place: string;
   name: string | null;
+  /** The colour in words, when something names it. */
+  colourName?: string | null;
 };
 
 /** Every loaded spool or toolhead of a printer that a box can be mapped to, in nozzle order (empty ones left out). */
@@ -336,7 +340,7 @@ export function sourcesFor(printer: Pick<PrinterView, "look" | "link">, live: Pr
   return choices.flatMap((c) =>
     c.sources
       .filter((s) => s.loaded)
-      .map((s): SendSource => ({ key: s.key, tray: s.tray, toolhead: printer.link === "bambu" ? null : c.index, feeds: many || printer.link !== "bambu" ? c.index : null, type: s.type, colour: s.colour, place: s.place, name: s.name })),
+      .map((s): SendSource => ({ key: s.key, tray: s.tray, toolhead: printer.link === "bambu" ? null : c.index, feeds: many || printer.link !== "bambu" ? c.index : null, type: s.type, colour: s.colour, place: s.place, name: s.name, colourName: s.colourName })),
   );
 }
 

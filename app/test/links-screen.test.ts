@@ -59,7 +59,7 @@ describe("a Klipper printer with Pretty Screen", () => {
     expect(link.state.screen).toEqual({ status: "online" });
     expect(link.state.fan).toBe(40);
     expect(link.state.speedMode).toBe("sport");
-    expect(link.state.trays).toEqual([{ index: 254, unit: -1, slot: 0, extruder: 0, type: "PLA", colour: "#FF0000", name: "eSUN Fire Red", infoIdx: null, remain: null }]);
+    expect(link.state.trays).toEqual([{ index: 254, unit: -1, slot: 0, extruder: 0, type: "PLA", colour: "#FF0000", name: "eSUN Fire Red", colourName: "Fire Red", infoIdx: null, remain: null }]);
     expect(link.state.trayNow).toBeNull();
     expect(link.state.light).toBe(true);
   });
@@ -67,7 +67,7 @@ describe("a Klipper printer with Pretty Screen", () => {
   it("is the same tray with nothing in it when none is saved", () => {
     const { link, client } = voron();
     client.say({ ...screenReport, filament: null });
-    expect(link.state.trays).toEqual([{ index: 254, unit: -1, slot: 0, extruder: 0, type: null, colour: null, name: null, infoIdx: null, remain: null }]);
+    expect(link.state.trays).toEqual([{ index: 254, unit: -1, slot: 0, extruder: 0, type: null, colour: null, name: null, colourName: null, infoIdx: null, remain: null }]);
   });
 
   it("keeps the spool through Moonraker's own updates, and feeds from it while printing or paused", () => {

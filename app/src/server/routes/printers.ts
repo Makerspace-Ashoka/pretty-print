@@ -29,6 +29,7 @@ import { machineSettingsRoutes } from "@server/routes/machine-settings";
 import { backupRoutes } from "@server/routes/printer-backups";
 import { removeAllFor as removeBackupsOf } from "@server/printer-backups";
 import { profileRoutes } from "@server/routes/profiles";
+import { liveWithNames } from "@server/live-names";
 import { profilesOf, trayViewsFor } from "@server/profiles";
 import { mergedValues } from "@server/profile-resolve";
 import { linkConfigured, linkKindOf } from "@server/links/config";
@@ -94,7 +95,7 @@ const kindOf = (p: Printer): PrinterLinkKind => linkKindOf(p);
 const isConfigured = (p: Printer) => linkConfigured(p);
 
 /** The access code and the key are write-only: screens learn whether one is saved, never what it is. */
-function toView(p: Printer, job: PrinterJobView | null, lastOutside: OutsideRunView | null = null): PrinterView {
+function toView(p: Printer, job: PrinterJobView | null, lastOutside: OutsideRunView | null, live: PrinterView["live"]): PrinterView {
   const configured = isConfigured(p);
   return {
     id: p.id,
@@ -127,7 +128,7 @@ function toView(p: Printer, job: PrinterJobView | null, lastOutside: OutsideRunV
     },
     configured,
     canSend: configured && !p.maintenance,
-    live: getLink(p.id)?.state ?? null,
+    live,
     job,
     lastOutside,
   };
@@ -138,8 +139,8 @@ const accentOf = (p: Printer): Accent =>
 
 /** One printer as the page shows it, with its job. */
 const viewOf = async (p: Printer) => {
-  const [jobs, outside] = await Promise.all([printerJobs([p.id]), lastOutsideRuns([p.id])]);
-  return toView(p, jobs.get(p.id) ?? null, outside.get(p.id) ?? null);
+  const [jobs, outside, live] = await Promise.all([printerJobs([p.id]), lastOutsideRuns([p.id]), liveWithNames([p])]);
+  return toView(p, jobs.get(p.id) ?? null, outside.get(p.id) ?? null, live.get(p.id) ?? null);
 };
 
 const Details = z.object({
@@ -666,7 +667,7 @@ async function withTrays(cached: PrintOptions): Promise<PrintOptions> {
       const trays = await trayViewsFor(printer, undefined, { empty: true });
       return {
         ...entry,
-        trays: trays.map((t) => ({ tray: t.tray, label: t.label, type: t.type, profileName: t.match?.profileName ?? null, colourId: t.match?.colourId ?? null, colourHex: t.colourHex, colourStops: t.colourStops, extruder: t.extruder })),
+        trays: trays.map((t) => ({ tray: t.tray, label: t.label, type: t.type, profileName: t.match?.profileName ?? null, colourId: t.match?.colourId ?? null, colourHex: t.colourHex, colourStops: t.colourStops, colourName: t.colourName, extruder: t.extruder })),
       };
     }),
   );
@@ -737,7 +738,8 @@ export const printerRoutes = new Hono()
     const admin = (await viewer(c)).role === "admin";
     const [rows, jobs, outside] = await Promise.all([listPrinters(), printerJobs(), admin ? lastOutsideRuns() : new Map<string, OutsideRunView>()]);
     // Prints started on the printer itself are in the admins' history, not for makers.
-    return c.json(rows.map((p) => toView(p, jobs.get(p.id) ?? null, outside.get(p.id) ?? null)));
+    const live = await liveWithNames(rows);
+    return c.json(rows.map((p) => toView(p, jobs.get(p.id) ?? null, outside.get(p.id) ?? null, live.get(p.id) ?? null)));
   })
 
   .get("/options", async (c) => {

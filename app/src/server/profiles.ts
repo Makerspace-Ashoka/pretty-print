@@ -18,6 +18,7 @@ import {
   profileColours,
   type Printer,
 } from "@server/db/schema";
+import { loadedColourName } from "@server/colour-names";
 import { HttpError } from "@server/http";
 import { reportsFilamentOf } from "@server/filament-sense";
 import { matchTray, trayLabel, type MatchProfile } from "@server/profile-match";
@@ -111,15 +112,17 @@ export async function trayViewsFor(printer: Printer, filaments?: ProfileRow[], o
   const forMatch: MatchProfile[] = profiles.filter((p) => !p.hidden).map((p) => ({ id: p.id, name: p.name, filamentType: p.filamentType, filamentId: p.filamentId, colours: p.colours }));
   return trays.map((t) => {
     const pick = picks.find((x) => x.tray === t.index);
+    const match = matchTray({ type: t.type, colour: t.colour, infoIdx: t.infoIdx }, forMatch, pick ? { profileId: pick.profileId, colourId: pick.colourId } : null);
     return {
       tray: t.index,
       label: t.label ?? trayLabel(t),
       type: t.type,
       colourHex: t.colour,
       colourStops: t.colours && t.colours.length > 1 ? t.colours : null,
+      colourName: loadedColourName(t, match, profiles),
       extruder: typeof t.extruder === "number" ? t.extruder : null,
       infoIdx: t.infoIdx,
-      match: matchTray({ type: t.type, colour: t.colour, infoIdx: t.infoIdx }, forMatch, pick ? { profileId: pick.profileId, colourId: pick.colourId } : null),
+      match,
     };
   });
 }

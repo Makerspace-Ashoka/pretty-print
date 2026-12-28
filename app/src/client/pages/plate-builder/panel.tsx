@@ -746,7 +746,7 @@ function LoadedSpools({ spools, toolchanger, onPick }: { spools: BoxSpool[]; too
                   const empty = !spool.type;
                   const off = empty || Boolean(why);
                   const material = materialOfSpool(spool);
-                  const colour = empty ? "Empty" : `${spool.type} · ${paletteName(material ?? "", spool.colourHex)}`;
+                  const colour = empty ? "Empty" : `${spool.type} · ${spool.colourName ?? paletteName(material ?? "", spool.colourHex)}`;
                   const alsoWords = also.length ? `Also box ${also.join(", ")}` : "";
                   const said = [`${spool.place}: ${colour}`, alsoWords, why].filter(Boolean).join(". ");
                   return (
@@ -766,6 +766,7 @@ function LoadedSpools({ spools, toolchanger, onPick }: { spools: BoxSpool[]; too
                       <Spool3D colour={empty ? null : spool.colourHex} colours={spoolGradient(spool)} empty={empty} size={26} className={off ? "opacity-45 grayscale" : ""} />
                       <span className={`tnum max-w-full truncate text-[0.72rem] font-semibold leading-none ${off && !on ? "text-faint" : ""}`}>{rowAndCell(spool.place).cell}</span>
                       <span className={`max-w-full truncate text-[0.64rem] leading-none ${on ? "" : alsoWords ? "text-text" : "text-faint"}`}>{empty ? "Empty" : alsoWords || spool.type}</span>
+                      {spool.colourName && <span className={`max-w-full truncate text-[0.64rem] leading-tight ${on ? "" : "text-faint"}`}>{spool.colourName}</span>}
                     </button>
                   );
                 })}

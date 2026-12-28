@@ -407,10 +407,14 @@ function Where({ source: picked, screened, toolchanger, known }: { source: SendS
   if (screened && !screened.type) return <span className="block px-1 text-[0.8rem] text-quiet">None set</span>;
   const source = picked ?? (screened ? { ...screened, toolhead: null, place: "External spool" } : undefined);
   if (!source) return <span className="block px-1 text-[0.8rem] text-quiet">{known ? (toolchanger ? "Pick a toolhead" : "Pick a spool") : "Not known yet"}</span>;
+  const words = rowWords({ ...source, key: "", tray: null, place: "", remain: null, loaded: true });
   return (
-    <span className="flex min-w-0 items-center gap-1.5 px-1 text-[0.82rem] font-semibold" title={`Loaded there: ${[source.type, source.name].filter(Boolean).join(" ") || "filament"}`}>
-      <Swatch hex={source.colour} size={13} />
-      <span className="truncate">{placeWords(source)}</span>
+    <span className="flex min-w-0 flex-col px-1" title={`Loaded there: ${[words.title, words.detail].filter(Boolean).join(" · ") || "filament"}`}>
+      <span className="flex min-w-0 items-center gap-1.5 text-[0.82rem] font-semibold">
+        <Swatch hex={source.colour} size={13} />
+        <span className="truncate">{placeWords(source)}</span>
+      </span>
+      {source.colourName && <span className="truncate text-[0.72rem] text-quiet">{source.colourName}</span>}
     </span>
   );
 }
@@ -434,7 +438,7 @@ function SourceList({ row, sources, printer, blockOf, onPick }: { row: SendRow; 
               .map((s) => {
                 const why = blockOf(row.line, s);
                 const on = row.source?.key === s.key;
-                const words = rowWords({ ...s, remain: null, loaded: true });
+                const words = rowWords({ ...s, place: s.place || placeWords(s), remain: null, loaded: true });
                 return (
                   <button
                     key={s.key}
@@ -451,7 +455,9 @@ function SourceList({ row, sources, printer, blockOf, onPick }: { row: SendRow; 
                     <Spool3D colour={s.colour} size={26} className={why ? "grayscale" : ""} />
                     <span className="flex min-w-0 flex-1 flex-col leading-tight">
                       <span className={`truncate text-[0.84rem] font-semibold ${on ? "text-link" : ""}`}>{words.title}</span>
-                      <span className="truncate text-[0.72rem] text-quiet">{s.place || placeWords(s)}</span>
+                      <span className="truncate text-[0.72rem] text-quiet" title={words.detail}>
+                        {words.detail}
+                      </span>
                     </span>
                     {on && <PixelIcon name="check" size={11} className="flex-none text-link" />}
                     {why && <span className="sr-only">, can't be used: {why}</span>}
