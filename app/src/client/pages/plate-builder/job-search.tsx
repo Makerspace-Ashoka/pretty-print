@@ -10,7 +10,6 @@ import { PixelIcon } from "@client/ui/pixel/icons";
 import { EmptyState } from "@client/ui/scene";
 import { Skeleton } from "@client/ui/surface";
 import type { Person } from "@shared/api";
-import type { FilamentKey } from "@shared/progress";
 
 import { jobPicks, offerJobs, searchOffers, type JobOffer, type KnownOffer, type PartOffer } from "./offers";
 
@@ -19,13 +18,13 @@ import { jobPicks, offerJobs, searchOffers, type JobOffer, type KnownOffer, type
  * and tick parts. Each row is a print with its owner; a print with several
  * parts opens as a dropdown of them. Prints with copies waiting come first;
  * the rest can go on again as extra copies. Used by the plate builder's
- * "Add parts" (one filament) and the Plates page's "New plate" (every one).
+ * "Add parts" and the Plates page's "New plate", both in every filament.
  */
 
 /** The jobs that can go on a plate, as offers, narrowed by the search. */
-export function useJobOffers({ q, filament, known, taken }: { q: string; filament?: FilamentKey; known?: readonly KnownOffer[]; taken?: (partId: string) => ReadonlySet<number> }) {
-  const query = useJobs({ scope: "all", status: "printable", material: filament?.material, colour: filament?.colourName || undefined, q: q.trim() || undefined, sort: "newest" });
-  const offers = useMemo(() => searchOffers(offerJobs(query.data?.items ?? [], { filament, known, taken }), q), [query.data, filament, known, taken, q]);
+export function useJobOffers({ q, known, taken }: { q: string; known?: readonly KnownOffer[]; taken?: (partId: string) => ReadonlySet<number> }) {
+  const query = useJobs({ scope: "all", status: "printable", q: q.trim() || undefined, sort: "newest" });
+  const offers = useMemo(() => searchOffers(offerJobs(query.data?.items ?? [], { known, taken }), q), [query.data, known, taken, q]);
   const more = query.data ? query.data.total - query.data.items.length : 0;
   return { offers, query, more };
 }

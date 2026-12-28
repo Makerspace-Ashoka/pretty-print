@@ -112,11 +112,9 @@ describe("the jobs on offer", () => {
     const list = offerJobs([job("J-OLD01", "done", [part("J-OLD01", 1, { printed: 1 })]), job("J-WAIT1", "active", [part("J-WAIT1", 1, { waiting: 1 })]), job("J-OLD02", "active", [part("J-OLD02", 1, { planned: 1 })])]);
     expect(list.map((j) => j.code)).toEqual(["J-WAIT1", "J-OLD01", "J-OLD02"]);
   });
-  it("keeps to one filament when asked", () => {
-    const list = offerJobs([job("J-MIXED", "active", [part("J-MIXED", 1, { waiting: 1 }), part("J-MIXED", 2, { waiting: 1 }, { material: "PETG", colourName: "White" })])], {
-      filament: { material: "PETG", colourName: "White" },
-    });
-    expect(list[0]!.parts.map((p) => p.part.code)).toEqual(["J-MIXED-2"]);
+  it("offers parts in every material and colour together", () => {
+    const list = offerJobs([job("J-MIXED", "active", [part("J-MIXED", 1, { waiting: 1 }), part("J-MIXED", 2, { waiting: 1 }, { material: "PETG", colourName: "White" })])]);
+    expect(list[0]!.parts.map((p) => p.part.code)).toEqual(["J-MIXED-1", "J-MIXED-2"]);
   });
   it("uses the builder's own free numbers for parts it knows", () => {
     const p = part("J-KNOWN", 1, { planned: 2 });

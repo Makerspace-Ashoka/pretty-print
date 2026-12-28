@@ -1058,7 +1058,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
 
   const [adding, setAdding] = useState(false);
   const offers: Offer[] = [...known.values()]
-    .filter((k) => k.tab === tab && !retired.has(k.part.id))
+    .filter((k) => !retired.has(k.part.id))
     .map((k) => {
       const taken = onBuilder(k.part.id);
       return { part: partOf(k.part.id)!, jobTitle: k.jobTitle, free: k.pool.filter((n) => !taken.has(n)) };
@@ -2043,7 +2043,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
         material={here.material}
         colourName={here.colourName}
         colourHex={here.colourHex}
-        anyColour={here.merged}
+        severalFilaments={colourHere}
         known={offers}
         onBuilder={onBuilder}
         onAdd={add}

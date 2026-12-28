@@ -1,5 +1,4 @@
 import type { JobView, PartView, Person } from "@shared/api";
-import type { FilamentKey } from "@shared/progress";
 import type { JobState } from "@shared/status";
 
 import { waitingNumbers } from "./copies";
@@ -50,18 +49,15 @@ function withFree(job: { state: JobState }, part: PartView, free: number[]): Par
   return { part, free, standing: free.length ? `${copiesWord(free.length)} waiting` : standingOf(job, part) };
 }
 
-/** In the plate's filament. A plate with colours on it (an H2C, a U1) takes any colour of its material: `colourName` is "". */
-const inFilament = (part: PartView, filament?: FilamentKey) => !filament || (part.material === filament.material && (filament.colourName === "" || part.colourName === filament.colourName));
-
 /**
  * The jobs to offer, from a page of jobs. Only jobs in the queue or done, and
- * never a rejected file. With `filament`, only parts in it. Parts the builder
- * knows use its own free numbers (they include the plate's own copies when
+ * never a rejected file; in any filament, as any part can go on any plate.
+ * Parts the builder knows use its own free numbers (they include the plate's own copies when
  * editing). Jobs with copies waiting come first; otherwise the order stays.
  */
 export function offerJobs(
   jobs: readonly JobView[],
-  opts: { filament?: FilamentKey; known?: readonly KnownOffer[]; taken?: (partId: string) => ReadonlySet<number> } = {},
+  opts: { known?: readonly KnownOffer[]; taken?: (partId: string) => ReadonlySet<number> } = {},
 ): JobOffer[] {
   const known = new Map((opts.known ?? []).map((k) => [k.part.id, k]));
   const seen = new Set<string>();
@@ -69,7 +65,7 @@ export function offerJobs(
   for (const job of jobs) {
     if (!canReprint(job.state)) continue;
     const parts = job.parts
-      .filter((p) => !p.rejected && inFilament(p, opts.filament))
+      .filter((p) => !p.rejected)
       .map((p) => {
         seen.add(p.id);
         const k = known.get(p.id);
@@ -80,7 +76,7 @@ export function offerJobs(
   // Copies the builder could put back, of jobs this page did not bring.
   for (const k of known.values()) {
     const free = k.free.filter((n) => n <= k.part.quantity);
-    if (seen.has(k.part.id) || !free.length || !inFilament(k.part, opts.filament)) continue;
+    if (seen.has(k.part.id) || !free.length) continue;
     const job = out.find((j) => j.code === k.part.jobCode && !j.owner);
     const offer = withFree({ state: "active" }, k.part, free);
     if (job) job.parts.push(offer);

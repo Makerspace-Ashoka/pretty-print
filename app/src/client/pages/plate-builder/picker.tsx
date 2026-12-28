@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { Button } from "@client/ui/button";
 import { NumberField } from "@client/ui/fields";
@@ -25,8 +25,8 @@ type Props = {
   material: string;
   colourName: string;
   colourHex: string;
-  /** The plate prints several colours (an H2C, a U1): any part in its material can go on. */
-  anyColour?: boolean;
+  /** The plate can print several filaments: a part keeps its own, or the loaded spool nearest it. Otherwise all of it prints in the plate's. */
+  severalFilaments?: boolean;
   /** Parts the builder already knows, with copies it could put back (removed ones). */
   known: Offer[];
   /** Copy numbers of a part already on any tab. */
@@ -38,19 +38,19 @@ type Props = {
   onUpload?: (files: File[]) => Promise<boolean>;
 };
 
-/** Parts in this plate's filament to put on it: waiting copies first, and anything else as extra copies. */
+/** Any parts to put on this plate, in any filament: waiting copies first, and anything else as extra copies. */
 export function Picker(props: Props) {
-  const { open, onClose, material, colourName, colourHex, anyColour } = props;
+  const { open, onClose, material, colourName, colourHex, severalFilaments } = props;
   return (
     <Dialog open={open} onClose={onClose} title="Add parts" wide>
       <p className="mb-4 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[0.92rem] text-quiet">
-        {anyColour ? (
+        {severalFilaments ? (
           <>
-            Any colour of <FilamentChip material={material} colourName={null} colourHex={colourHex} className="text-text" />: each part starts in the loaded spool nearest its colour. A part with nothing waiting goes on as extra copies.
+            Any part can go on. Each starts in the loaded spool of its material nearest its colour. A part with nothing waiting goes on as extra copies.
           </>
         ) : (
           <>
-            Prints in <FilamentChip material={material} colourName={colourName} colourHex={colourHex} className="text-text" /> only: a plate prints in one filament. A part with nothing waiting goes on as extra copies.
+            Any part can go on. This plate prints in one filament, so all of it comes out in <FilamentChip material={material} colourName={colourName} colourHex={colourHex} className="text-text" />. A part with nothing waiting goes on as extra copies.
           </>
         )}
       </p>
@@ -61,7 +61,7 @@ export function Picker(props: Props) {
 
 type Chosen = { offer: PartOffer; jobTitle: string; count: number };
 
-function Offers({ material, colourName, anyColour, known, onBuilder, onAdd, onClose, thumbOf, draw, onUpload }: Props) {
+function Offers({ material, colourName, severalFilaments, known, onBuilder, onAdd, onClose, thumbOf, draw, onUpload }: Props) {
   const [q, setQ] = useState("");
   const files = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState<string | false>(false);
@@ -75,8 +75,7 @@ function Offers({ material, colourName, anyColour, known, onBuilder, onAdd, onCl
       setUploading(false);
     }
   };
-  const filament = useMemo(() => ({ material, colourName: anyColour ? "" : colourName }), [material, colourName, anyColour]);
-  const { offers, query, more } = useJobOffers({ q, filament, known, taken: onBuilder });
+  const { offers, query, more } = useJobOffers({ q, known, taken: onBuilder });
   const [chosen, setChosen] = useState<ReadonlyMap<string, Chosen>>(new Map());
 
   const titleOf = new Map(offers.flatMap((j) => j.parts.map((p): [string, string] => [p.part.id, j.title])));
@@ -99,6 +98,9 @@ function Offers({ material, colourName, anyColour, known, onBuilder, onAdd, onCl
   const copies = list.reduce((sum, c) => sum + c.count, 0);
   const extras = list.reduce((sum, c) => sum + Math.max(0, c.count - c.offer.free.length), 0);
 
+  // On a plate of one filament, parts that asked for another still print in the plate's: say so.
+  const others = severalFilaments ? 0 : list.filter(({ offer: { part } }) => part.material !== material || part.colourName !== colourName).length;
+
   const add = () => {
     onAdd(
       list.map(({ offer, jobTitle, count }) => {
@@ -119,7 +121,8 @@ function Offers({ material, colourName, anyColour, known, onBuilder, onAdd, onCl
         query={query}
         offers={offers}
         more={more}
-        empty={{ title: "Nothing to add", text: `No prints in ${anyColour ? material : `${material} · ${colourName}`} are in the queue or done.` }}
+        empty={{ title: "Nothing to add", text: "No prints are in the queue or done." }}
+        filaments
         picked={(id) => chosen.has(id)}
         onPick={pick}
         thumbOf={thumbOf}
@@ -136,6 +139,11 @@ function Offers({ material, colourName, anyColour, known, onBuilder, onAdd, onCl
           );
         }}
       />
+      {others > 0 && (
+        <p role="status" className="mb-0 mt-3 text-[0.88rem]">
+          {others === 1 ? "1 part you picked asks" : `${others} parts you picked ask`} for another filament, but will print in {material} {colourName} on this plate.
+        </p>
+      )}
       <div className="mt-4 flex flex-wrap items-center justify-end gap-2.5">
         {onUpload && (
           <>
