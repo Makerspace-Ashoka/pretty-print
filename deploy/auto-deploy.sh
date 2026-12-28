@@ -38,10 +38,11 @@ main() {
   echo "Deploying ${target:0:7}"
   trap 'echo "$target" > "$state/failed"; echo "FAILED to deploy ${target:0:7}. Fix it, then run deploy/auto-deploy.sh --force"' ERR
   git merge --quiet --ff-only "$target"
-  # Docker now and then loses its build helper halfway; the same build then works.
+  # One image at a time: built together, Docker often loses its build helper halfway
+  # (2 of 8 tries on this server; 0 of 16 in turn). Tried again in case it still does.
   local try
   for try in 1 2 3; do
-    docker compose build --quiet && break
+    docker compose build --quiet slicer && docker compose build --quiet app && break
     if ((try == 3)); then false; fi
     echo "The build failed (try $try of 3). Trying again."
     sleep 10
