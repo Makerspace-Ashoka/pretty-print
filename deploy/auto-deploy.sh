@@ -38,7 +38,14 @@ main() {
   echo "Deploying ${target:0:7}"
   trap 'echo "$target" > "$state/failed"; echo "FAILED to deploy ${target:0:7}. Fix it, then run deploy/auto-deploy.sh --force"' ERR
   git merge --quiet --ff-only "$target"
-  docker compose build --quiet
+  # Docker now and then loses its build helper halfway; the same build then works.
+  local try
+  for try in 1 2 3; do
+    docker compose build --quiet && break
+    if ((try == 3)); then false; fi
+    echo "The build failed (try $try of 3). Trying again."
+    sleep 10
+  done
 
   if [[ -n $(docker compose ps -q --status running db) ]]; then
     mkdir -p backups && chmod 700 backups
