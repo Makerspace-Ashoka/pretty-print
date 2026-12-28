@@ -12,14 +12,17 @@ import table from "./errors-en.json";
 const hms = table.hms as Record<string, string>;
 const errors = table.errors as Record<string, string>;
 
-/** Codes that are no trouble: the print was cancelled on purpose. */
-const NOT_TROUBLE = new Set(["0300400C", "0500400E"]);
+/** Codes that are no trouble: the print was cancelled on purpose, or the front door is open and the print goes on (a reminder). */
+const NOT_TROUBLE = new Set(["0300400C", "0500400E", "0300960000030001"]);
 
 const hex = (n: number, width: number) => (n >>> 0).toString(16).toUpperCase().padStart(width, "0");
 const num = (v: unknown): number | null => {
   const n = typeof v === "string" && v.trim() !== "" ? Number(v) : v;
   return typeof n === "number" && Number.isFinite(n) ? n : null;
 };
+
+/** Bambu's words for an error number, such as the err_code in a refusal; null when its list has none. */
+export const errorWords = (code: number): string | null => errors[hex(code, 8)] ?? null;
 
 /** The words for a print_error code, e.g. 0x03008003; null for 0 and cancels. */
 export function printErrorAlert(code: number | null): PrinterAlert | null {
@@ -39,6 +42,7 @@ export function hmsAlert(entry: unknown): PrinterAlert | null {
   const severity = code >>> 16;
   if (severity >= 4) return null;
   const key = hex(attr, 8) + hex(code, 8);
+  if (NOT_TROUBLE.has(key)) return null;
   const shown = key.match(/.{4}/g)!.join("_");
   return {
     code: shown,

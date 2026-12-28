@@ -1,3 +1,4 @@
+import { errorWords } from "./errors";
 import type { Ack } from "./link";
 
 /*
@@ -24,6 +25,10 @@ export function ackSucceeded(ack: Ack): boolean {
 export function ackError(ack: Ack, what: string): Error {
   const reason = `${ack.reason ?? ""} ${ack.errCode ?? ""}`;
   if (/verify|sign/i.test(reason) || (ack.errCode && ack.errCode >= UNSIGNED.from && ack.errCode <= UNSIGNED.to)) return new Error(DEV_MODE_HELP);
-  const words = ack.reason && !isSuccess(ack.reason) ? ack.reason : "";
+  const said = ack.reason && !isSuccess(ack.reason) ? ack.reason : "";
+  // Bambu's own words for the number say more than the printer's short reason.
+  const words = ((ack.errCode ? errorWords(ack.errCode) : null) ?? said).replace(/\.$/, "");
+  // The printer's answer as it came: the message on screen is gone once it is closed.
+  console.warn(`[bambu] the printer would not ${what}: ${JSON.stringify(ack)}`);
   return new Error(`The printer would not ${what}${words ? `: ${words}` : ""}${ack.errCode ? ` (${ack.errCode})` : ""}.`);
 }

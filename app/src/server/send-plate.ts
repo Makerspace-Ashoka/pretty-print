@@ -156,6 +156,7 @@ export async function sendPlate(plate: PlateRow, options: SendInput): Promise<"s
     });
     return "sent";
   } catch (error) {
+    console.warn(`[send] ${plate.code} did not go to ${printer.name}:`, (error as Error).message);
     await db
       .update(plates)
       .set({ status: "ready", taskName: null, sentAt: null })

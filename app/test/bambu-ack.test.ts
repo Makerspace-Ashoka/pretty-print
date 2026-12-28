@@ -33,6 +33,10 @@ describe("ackError", () => {
     );
   });
 
+  it("gives Bambu's own words for a number its list has", () => {
+    expect(ackError({ result: "FAILED", reason: "fail", errCode: 0x05004004 }, "start the print").message).toMatch(/^The printer would not start the print: Device is busy.*\(83902468\)\.$/);
+  });
+
   it("does not echo SUCCESS as a reason", () => {
     expect(ackError({ result: "FAILED", reason: "SUCCESS", errCode: 7 }, "pause").message).toBe("The printer would not pause (7).");
   });

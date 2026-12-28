@@ -28,6 +28,15 @@ describe("Bambu HMS", () => {
     expect(hmsAlert({ attr: 0x07002000, code: 0x00020001 })?.code).toBe("0700_2000_0002_0001");
   });
 
+  it("is no trouble for an open front door the print goes on with, but says so when it paused for it", () => {
+    expect(hmsAlert({ attr: 0x03009600, code: 0x00030001 })).toBeNull();
+    expect(hmsAlert({ attr: 0x03009600, code: 0x00010001 })?.words).toMatch(/front door/);
+  });
+
+  it("has the H2C's own messages", () => {
+    expect(hmsAlert({ attr: 0x1a000200, code: 0x00020003 })?.words).toMatch(/no hotend installed in slot 2/);
+  });
+
   it("shows a leftover print_error only while a print is on", () => {
     expect(bambuAlerts({ gcode_state: "PAUSE", print_error: 0x03008003, hms: [] })).toHaveLength(1);
     expect(bambuAlerts({ gcode_state: "IDLE", print_error: 0x03008003, hms: [] })).toHaveLength(0);
