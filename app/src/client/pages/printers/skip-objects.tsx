@@ -140,18 +140,18 @@ function BedMap({ printer, objects, picked, onPick }: { printer: PrinterView; ob
         const on = picked.includes(o.id);
         const cx = o.outline.reduce((a, p) => a + p[0], 0) / o.outline.length;
         const cy = o.outline.reduce((a, p) => a + p[1], 0) / o.outline.length;
-        const tone = o.skipped ? "fill-text/5 stroke-faint" : on ? "fill-back/30 stroke-back-deep" : o.current ? "fill-flame/30 stroke-flame" : "fill-flame/10 stroke-text hover:fill-flame/25";
+        // The outline is what is clicked, faint; the first layer's walls from the G-code show the real shape over it.
+        const area = o.skipped ? "fill-text/5 stroke-faint/50" : on ? "fill-back/25 stroke-back-deep/40" : o.current ? "fill-flame/25 stroke-flame/40" : "fill-flame/5 stroke-text/20 hover:fill-flame/20";
+        const ink = o.skipped ? "stroke-faint" : on ? "stroke-back-deep" : o.current ? "stroke-flame" : "stroke-text";
+        const hasPaths = Boolean(o.paths?.length);
         return (
-          <g key={o.id}>
-            <polygon
-              points={o.outline.map(at).join(" ")}
-              className={`${tone} ${o.skipped ? "" : "cursor-pointer"}`}
-              strokeWidth={on ? 2 : 1.2}
-              strokeDasharray={o.skipped ? "3 2" : undefined}
-              onClick={o.skipped ? undefined : () => onPick(o.id)}
-            >
+          <g key={o.id} className={o.skipped ? "" : "cursor-pointer"} onClick={o.skipped ? undefined : () => onPick(o.id)}>
+            <polygon points={o.outline.map(at).join(" ")} className={hasPaths ? area : area.replace(/\/(20|40|50)/g, "")} strokeWidth={hasPaths ? 0.6 : on ? 2 : 1.2} strokeDasharray={o.skipped ? "3 2" : undefined}>
               <title>{o.skipped ? `${o.name} (skipped)` : o.name}</title>
             </polygon>
+            {o.paths?.map((run, k) => (
+              <polyline key={k} points={run.map(at).join(" ")} className={`fill-none ${ink}`} strokeWidth={on ? 0.9 : 0.6} strokeLinejoin="round" strokeLinecap="round" opacity={o.skipped ? 0.5 : 1} pointerEvents="none" />
+            ))}
             {(on || o.skipped) && (
               <path d={`M${cx - 4},${maxY - cy - 4}L${cx + 4},${maxY - cy + 4}M${cx + 4},${maxY - cy - 4}L${cx - 4},${maxY - cy + 4}`} className={on ? "stroke-back-deep" : "stroke-faint"} strokeWidth={1.6} pointerEvents="none" />
             )}

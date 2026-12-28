@@ -1005,6 +1005,26 @@ export class MoonrakerLink implements Link {
     return objects.length ? objects : null;
   }
 
+  /** The file it is printing, as Moonraker names it under gcodes/ (folders included), or null. */
+  get printFileName(): string | null {
+    const ps = isObject(this.status.print_stats) ? this.status.print_stats : {};
+    return typeof ps.filename === "string" && ps.filename ? ps.filename : null;
+  }
+
+  /** The whole G-code it is printing, read from the printer, to find where each object is. Null when it can't be had. */
+  async printGcode(maxBytes: number): Promise<string | null> {
+    const name = this.printFileName;
+    if (!name) return null;
+    try {
+      const res = await fetch(`${this.base}/server/files/gcodes/${name.split("/").map(encodeURIComponent).join("/")}`, { headers: this.headers(), signal: AbortSignal.timeout(120_000) });
+      if (!res.ok || Number(res.headers.get("content-length") ?? 0) > maxBytes) return null;
+      const text = await res.text();
+      return text.length <= maxBytes ? text : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** Klipper's EXCLUDE_OBJECT, one line per name. Names come only from its own list (see print-objects.ts). */
   async skipObjects(ids: string[]) {
     if (ids.some((id) => !/^[^\s;"'=]+$/.test(id))) throw new Error("That object's name can't be sent to Klipper.");

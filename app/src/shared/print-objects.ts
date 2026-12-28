@@ -1,3 +1,4 @@
+import { matchBoxes, type GcodeObject, type Point } from "./gcode-objects";
 import type { PrinterState } from "./printer-state";
 import { DEVELOPER_MODE_OFF, PRINTING_STATES } from "./printer-controls";
 
@@ -15,8 +16,10 @@ export type PrintObject = {
   skipped: boolean;
   /** Being printed right now (Klipper says; Bambu does not). */
   current?: boolean;
-  /** Its outline on the bed, in the printer's mm (a box for Bambu, Klipper's polygon), or null when not known. */
-  outline: Array<[number, number]> | null;
+  /** Its outline on the bed, in the printer's mm: the hull of what its G-code prints, else Klipper's polygon. Null when not known. */
+  outline: Point[] | null;
+  /** Its first layer's walls from the G-code, as runs of points, to draw its real shape. */
+  paths?: Point[][] | null;
 };
 
 /** GET /api/printers/:code/objects */
@@ -110,20 +113,31 @@ export function plateIndexOf(gcodeFile: unknown): number | null {
   return m ? Number(m[1]) : null;
 }
 
-/** The objects with their boxes and what the printer says it has skipped (s_obj). */
-export function bambuObjects(xml: string, plateJson: unknown, index: number | null, skipped: readonly number[]): PrintObject[] {
-  const boxes = plateBoxes(plateJson);
-  const listed = sliceInfoObjects(xml, index);
-  // A 3MF with boxes but no list still names its objects in the boxes.
-  const base = listed.length ? listed : [...boxes].map(([id, b], i) => ({ id, name: b.name || `Object ${i + 1}`, skipped: false }));
-  return base.map((o) => {
-    const b = boxes.get(o.id)?.box;
-    return {
-      id: o.id,
-      name: o.name,
-      skipped: o.skipped || skipped.includes(Number(o.id)),
-      outline: b ? [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]] : null,
-    };
+/**
+ * The objects of a Bambu print: the label ids and shapes from its G-code (what the printer skips by), named
+ * from slice_info.config when Bambu Studio listed them by the same id, else from plate_N.json's box in the
+ * same place (its ids are not the label ids), and skipped when either the file or the printer (s_obj) says.
+ */
+export function bambuObjects(found: GcodeObject[], xml: string, plateJson: unknown, index: number | null, skipped: readonly number[]): PrintObject[] {
+  const listed = new Map(sliceInfoObjects(xml, index).map((o) => [o.id, o]));
+  const boxes = [...plateBoxes(plateJson).values()];
+  const match = matchBoxes(found, boxes.map((b) => b.box));
+  return found.map((o, i) => ({
+    id: o.id,
+    name: listed.get(o.id)?.name || boxes[match[i]!]?.name || `Object ${i + 1}`,
+    skipped: Boolean(listed.get(o.id)?.skipped) || skipped.includes(Number(o.id)),
+    outline: o.hull.length >= 3 ? o.hull : null,
+    paths: o.paths,
+  }));
+}
+
+/** Klipper's objects with their real shapes laid over, matched by name. */
+export function withShapes(objects: PrintObject[], found: GcodeObject[] | null): PrintObject[] {
+  if (!found?.length) return objects;
+  const byName = new Map(found.map((o) => [o.id.toUpperCase(), o]));
+  return objects.map((o) => {
+    const g = byName.get(o.id.toUpperCase());
+    return g ? { ...o, outline: g.hull.length >= 3 ? g.hull : o.outline, paths: g.paths } : o;
   });
 }
 
