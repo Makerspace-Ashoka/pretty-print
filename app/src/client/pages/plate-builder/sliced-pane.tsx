@@ -21,7 +21,7 @@ const SlicedView = lazy(() => import("@client/ui/sliced-view"));
  * `onEdit` goes back to editing (null once the plate can't be changed).
  */
 export function SlicedPane({ plate, onEdit }: { plate: PlateDetail | undefined; onEdit: (() => void) | null }) {
-  const slicing = useSlicing(plate?.code, plate?.status === "slicing");
+  const slicing = useSlicing(plate?.code, plate?.slicing ?? false);
   const colour = usePlateColour(plate);
 
   if (!plate) {
@@ -31,7 +31,7 @@ export function SlicedPane({ plate, onEdit }: { plate: PlateDetail | undefined; 
       </Middle>
     );
   }
-  if (plate.status === "slicing") {
+  if (plate.slicing) {
     return (
       <Middle>
         <div className="px w-[min(30rem,100%)] bg-card p-5">
@@ -40,7 +40,7 @@ export function SlicedPane({ plate, onEdit }: { plate: PlateDetail | undefined; 
       </Middle>
     );
   }
-  if (plate.status === "failed" && !plate.hasFile) {
+  if (!plate.hasFile && (plate.status === "failed" || plate.error)) {
     return (
       <Middle>
         <EmptyState

@@ -47,6 +47,7 @@ import { isFilamentId } from "@shared/filaments";
 import { BED_TYPES, DEFAULT_BED_TYPE, PrintSettingsSchema } from "@shared/print-settings";
 import { PLATE_COUNTS_AS, SENT_PLATE_STATUSES, addedAfterSend } from "@shared/progress";
 import { EDITABLE_PLATE_STATUSES, PLATE_STATUSES, SETTABLE_PLATE_STATUSES, type PlateStatus } from "@shared/status";
+import { stillOn } from "@shared/still-on";
 
 const Triangles = z.array(z.number().int().nonnegative()).max(2_000_000);
 const MAX_OBJECTS = 200;
@@ -336,6 +337,8 @@ export const plateRoutes = new Hono()
    * One on its printer (sending or printing) keeps following that print, an older version now: it stays
    * printing, the copies that print had stay in it, and copies put on now wait on the plate until it is sent
    * again. It is sliced alongside (its status follows the print), and cannot be sent until that print is done.
+   * When its printer has nothing of it on any more, it lets go of that print and is sliced like any other plate.
+   * It cannot move to another printer while its own runs it (or cannot say): it would follow a print that is not there.
    * A printed plate lets go of its print (which stays in the history) and becomes a plate to print again.
    */
   .put("/:code", async (c) => {
@@ -345,13 +348,25 @@ export const plateRoutes = new Hono()
     const input = await body(c, PlateInput);
     if (input.after === "send" && plate.demo) throw new HttpError(409, DEMO_NEVER_SENT);
     const olderPrints = () => new HttpError(409, `An older version is still on the ${plate.printer.name}. Save or slice this one now, and send it once that print is done.`);
-    if (input.after === "send" && ON_PRINTER.has(plate.status)) throw olderPrints();
+    const on = ON_PRINTER.has(plate.status) ? stillOn(plate, getLink(plate.printerId)?.state) : "off";
+    if (input.after === "send" && on !== "off") throw olderPrints();
     const { printer, colour, filaments, parts } = await resolvePlateInput(input);
+    if (on !== "off" && printer.id !== plate.printerId) {
+      // Not a 409: the builder takes those for copies someone else took.
+      throw new HttpError(
+        422,
+        on === "on"
+          ? `It is still on the ${plate.printer.name}. Stop that print first, then move it to the ${printer.name}.`
+          : `The ${plate.printer.name} can't say whether it is still printing this. Mark the plate as printed or failed on its page first, then move it to the ${printer.name}.`,
+      );
+    }
     input.parts = parts;
     const onPrinter = await inTransaction(async (tx) => {
       const locked = await lock(tx, plate.id);
       if (!editable(locked.status)) throw new HttpError(409, "It was taken apart a moment ago, so it cannot be changed.");
-      const printing = ON_PRINTER.has(locked.status);
+      // Sent a moment ago by someone else: what the printer said above was about before that.
+      if (ON_PRINTER.has(locked.status) && !ON_PRINTER.has(plate.status)) throw new HttpError(409, "Someone else sent this plate a moment ago. Try again.");
+      const printing = ON_PRINTER.has(locked.status) && on !== "off";
       if (printing && input.after === "send") throw olderPrints();
       // On its printer: the copies of each part that print has stay in it (plates sent before this was kept sent their revision).
       let inPrint: InPrint | undefined;

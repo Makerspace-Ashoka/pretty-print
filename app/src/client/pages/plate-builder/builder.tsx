@@ -1448,7 +1448,7 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     run("slice", async () => {
       const plates = await act(list, "slice");
       showAs(list, "sliced");
-      const started = plates.filter((p) => p.status === "slicing");
+      const started = plates.filter((p) => p.slicing);
       if (started.length === 0) toast.note(plates.length === 1 ? "It is sliced already. Change something to slice it again." : "They are sliced already.");
       else {
         cheerBuddy();

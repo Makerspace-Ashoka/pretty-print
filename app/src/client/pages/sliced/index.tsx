@@ -178,10 +178,10 @@ function useCheerOnFinish(plates: Array<PlateDetail | undefined>) {
 }
 
 function Result({ plate }: { plate: PlateDetail }) {
-  const slicing = useSlicing(plate.code, plate.status === "slicing");
+  const slicing = useSlicing(plate.code, plate.slicing);
   const colour = usePlateColour(plate);
 
-  if (plate.status === "slicing") {
+  if (plate.slicing) {
     return (
       <Card className="mx-auto max-w-[40rem] p-5 sm:p-7">
         <SlicingCard code={plate.code} seed={plate.id} slicing={slicing.data} again={plate.revision > 1} />
@@ -192,7 +192,7 @@ function Result({ plate }: { plate: PlateDetail }) {
 
   if (plate.status === "draft") return <Draft plate={plate} />;
 
-  if (plate.status === "failed" && !plate.hasFile) {
+  if (!plate.hasFile && (plate.status === "failed" || plate.error)) {
     const raw = [plate.error, plate.errorDetail].filter(Boolean).join("\n");
     return (
       <Card className="mx-auto max-w-[40rem] p-5 sm:p-7">

@@ -283,6 +283,8 @@ export type PlateView = {
   /** "Untitled", "Untitled (1)"…: unique among plates. Shown above the code. */
   name: string;
   status: PlateStatus;
+  /** Being sliced now, also alongside another status (edited while an older version prints). */
+  slicing: boolean;
   revision: number;
   /** It was edited after it went to its printer: an older version is printing there (or was printed). */
   olderOnPrinter: boolean;

@@ -98,6 +98,7 @@ export function toPlateView(plate: PlateRow): PlateView {
     code: plate.code,
     name: plate.name,
     status: plate.status,
+    slicing: plate.status === "slicing" || previewing.has(plate.id),
     revision: plate.revision,
     olderOnPrinter: older,
     printer: {
@@ -600,8 +601,13 @@ export const jobOf = (plate: Pick<Plate, "id" | "revision">) => `${plate.id}:${p
  */
 export const slicedForReal = (plate: Pick<Plate, "demo" | "revision">) => !plate.demo || plate.revision > 1;
 
-/** Plates being sliced for a preview only, keeping their status (printed demo plates). */
-const previewing = new Set<string>();
+/** Plates being sliced while keeping their status (printed demo plates, plates edited while they print), and how many slices of each. */
+const previewing = new Map<string, number>();
+const previewDone = (id: string) => {
+  const left = (previewing.get(id) ?? 1) - 1;
+  if (left > 0) previewing.set(id, left);
+  else previewing.delete(id);
+};
 
 /**
  * The nozzle or toolhead each filament prints with, in slot order, for a plate of several colours: the one
@@ -619,16 +625,24 @@ export function filamentMapOf(plate: Pick<PlateRow, "printer">, list: readonly P
  * be sent ("Send to print") goes to its printer once it is ready.
  *
  * With `keepStatus` it slices whatever the status (a printed demo plate, to
- * preview it) and only adds the file and what the slicer predicted.
+ * preview it, or one edited while it prints) and only adds the file and what
+ * the slicer predicted, or why it could not be sliced.
  */
 export async function runSlice(plateId: string, { keepStatus = false }: { keepStatus?: boolean } = {}) {
-  const plate = await getPlateById(plateId);
-  if (!plate || (!keepStatus && plate.status !== "slicing")) return;
+  // Counted before anything is awaited, so whoever asked already sees it slicing.
+  if (keepStatus) previewing.set(plateId, (previewing.get(plateId) ?? 0) + 1);
+  const plate = await getPlateById(plateId).catch((error) => {
+    if (keepStatus) previewDone(plateId);
+    throw error;
+  });
+  if (!plate || (!keepStatus && plate.status !== "slicing")) {
+    if (keepStatus) previewDone(plateId);
+    return;
+  }
   const revision = plate.revision;
   const current = keepStatus
     ? and(eq(plates.id, plate.id), eq(plates.revision, revision))
     : and(eq(plates.id, plate.id), eq(plates.status, "slicing"), eq(plates.revision, revision));
-  if (keepStatus) previewing.add(plate.id);
   let sendNext = false;
   try {
     // The printer's own profile and colour, when the plate names one; else the stock preset.
@@ -689,7 +703,9 @@ export async function runSlice(plateId: string, { keepStatus = false }: { keepSt
     const [done] = await db
       .update(plates)
       .set({
-        ...(keepStatus ? {} : { status: "ready" as const, error: null, errorDetail: null }),
+        ...(keepStatus ? {} : { status: "ready" as const }),
+        error: null,
+        errorDetail: null,
         outputPath: result.output,
         outputBytes: result.bytes,
         grams: result.grams,
@@ -712,10 +728,13 @@ export async function runSlice(plateId: string, { keepStatus = false }: { keepSt
     const detail = error instanceof SlicerError ? (error.detail ?? null) : String(error);
     console.error(`[plates] slicing ${plate.code} failed:`, message, detail ?? "");
     // Its copies go back to waiting by themselves: a failed plate holds none.
-    // A preview that failed leaves the plate as it was. Nothing to send now either.
-    if (!keepStatus) await db.update(plates).set({ status: "failed", error: message, errorDetail: detail, sendOptions: null }).where(current);
+    // One that keeps its status only says why. Nothing to send now either.
+    await db
+      .update(plates)
+      .set({ ...(keepStatus ? {} : { status: "failed" as const, sendOptions: null }), error: message, errorDetail: detail })
+      .where(current);
   } finally {
-    previewing.delete(plate.id);
+    if (keepStatus) previewDone(plate.id);
   }
   announce("plates", "jobs", "queue");
   if (sendNext) {
@@ -771,9 +790,8 @@ export async function sliceDemo(plate: PlateRow): Promise<void> {
 /** Said when a demo plate is asked to go to a printer before it is even sliced. */
 export const DEMO_NEVER_SENT = "This is a demo plate, so it is never sent to a printer. Save it or slice it instead.";
 
-/** Not sliced, and may be: a draft, or a plate whose slicing failed (not its print). */
-export const sliceable = (plate: Pick<Plate, "status" | "outputPath" | "printError">) =>
-  plate.status === "draft" || (plate.status === "failed" && !plate.outputPath && !plate.printError);
+/** Not sliced, and may be: a draft, or a failed plate with no file (its slicing failed, or it was edited while its print ran). */
+export const sliceable = (plate: Pick<Plate, "status" | "outputPath">) => plate.status === "draft" || (plate.status === "failed" && !plate.outputPath);
 
 /**
  * Slice a plate that has not been sliced: a draft, or one whose slicing
@@ -783,7 +801,7 @@ export const sliceable = (plate: Pick<Plate, "status" | "outputPath" | "printErr
  */
 export async function startSlicing(plate: PlateRow, send: SendInput | null = null): Promise<void> {
   if (!sliceable(plate)) {
-    throw new HttpError(409, plate.status === "slicing" ? "It is being sliced right now." : plate.status === "cancelled" ? "This plate was taken apart, so there is nothing to slice." : "It is sliced already. Edit it to change what is on it.");
+    throw new HttpError(409, plate.status === "slicing" ? "It is being sliced right now." : plate.status === "cancelled" ? "This plate was taken apart, so there is nothing to slice." : plate.outputPath ? "It is sliced already. Edit it to change what is on it." : "It has no sliced file. Open it in the Slicer and press Slice.");
   }
   if (send && plate.demo) throw new HttpError(409, DEMO_NEVER_SENT);
   await inTransaction(async (tx) => {
@@ -793,7 +811,7 @@ export async function startSlicing(plate: PlateRow, send: SendInput | null = nul
     if (plate.status === "failed") await claimCopies(tx, heldBy(plate), plate.id);
     await tx
       .update(plates)
-      .set({ status: "slicing", revision: row.revision + 1, error: null, errorDetail: null, finishedAt: null, sendOptions: send, sendError: null })
+      .set({ status: "slicing", revision: row.revision + 1, error: null, errorDetail: null, printError: null, taskName: null, progress: null, sentAt: null, finishedAt: null, sendOptions: send, sendError: null })
       .where(eq(plates.id, plate.id));
   });
   void runSlice(plate.id);

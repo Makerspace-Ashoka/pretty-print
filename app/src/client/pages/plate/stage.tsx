@@ -15,6 +15,7 @@ import { SlicingCard } from "../sliced/slicing-card";
 
 const BedView = lazy(() => import("./bed-view"));
 import { usePlateColour } from "./plate-colour";
+import { plainSliceError } from "./words";
 
 const SlicedView = lazy(() => import("@client/ui/sliced-view"));
 
@@ -31,7 +32,7 @@ export function PlateStage({ plate }: { plate: PlateDetail }) {
   // The sliced lines in the colour the print settings say, as the 3D model is.
   const colour = usePlateColour(plate);
   // Asks once on arrival for a demo plate (a preview may be under way), and every second while slicing.
-  const slicing = useSlicing(plate.code, plate.status === "slicing" || (plate.demo && !plate.hasFile));
+  const slicing = useSlicing(plate.code, plate.slicing || (plate.demo && !plate.hasFile));
   const sliceDemo = useSliceDemo();
   const toast = useToast();
 
@@ -42,7 +43,7 @@ export function PlateStage({ plate }: { plate: PlateDetail }) {
     had.current = plate.hasFile;
   }, [plate.hasFile]);
 
-  const previewing = slicing.data && ["waiting", "slicing"].includes(slicing.data.state) && plate.status !== "slicing";
+  const previewing = plate.slicing && plate.status !== "slicing";
   const canSliceDemo = plate.demo && !plate.hasFile && plate.status !== "cancelled" && !previewing && !(plate.status === "slicing" && slicing.data?.state !== "demo");
 
   const slice = () => {
@@ -133,9 +134,11 @@ export function PlateStage({ plate }: { plate: PlateDetail }) {
                 ? "Slice it, and its layers show here."
                 : plate.status === "failed"
                   ? "Slicing failed. The reason is on the right."
-                  : plate.status === "cancelled"
-                    ? "It was taken apart."
-                    : "There is no sliced file for this plate."}
+                  : plate.error
+                    ? `It could not be sliced. ${plainSliceError(plate.error, plate.errorDetail)}`
+                    : plate.status === "cancelled"
+                      ? "It was taken apart."
+                      : "There is no sliced file for this plate."}
             </EmptyState>
           </Middle>
         )}
