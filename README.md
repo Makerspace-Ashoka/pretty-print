@@ -185,6 +185,7 @@ app/
 slicer/
   src/            The CLI wrapper: presets, slicing, arranging, mesh and 3MF writers, progress
 presets/          Your own Bambu Studio process and filament presets
+screen/           Link to Pretty Screen, the Vorons' touchscreen (its own repo)
 ```
 
 ---
