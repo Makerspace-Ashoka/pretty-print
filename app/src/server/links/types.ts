@@ -1,6 +1,7 @@
 import type { PrinterState } from "@shared/printer-state";
 import type { TuneInput } from "@shared/printer-controls";
 import type { TempSample } from "@shared/printer-temps";
+import type { PrintObject } from "@shared/print-objects";
 
 /**
  * What the app needs from any printer, whatever it speaks. state.subtask is the
@@ -35,6 +36,10 @@ export interface Link {
   getJson?(path: string): Promise<unknown | null>;
   /** PrusaLink and Moonraker: the head (or tail) of a file on the printer, or a thumbnail, for the print history. */
   getBytes?(path: string, bytes: number, fromEnd?: boolean): Promise<Uint8Array | null>;
+  /** The objects in the running print, as the printer knows them (Klipper's exclude_object). Null when it does not say. */
+  printObjects?(): PrintObject[] | null;
+  /** Stop printing these objects (ids from printObjects) and carry on with the rest. */
+  skipObjects?(ids: string[]): Promise<void>;
   /** Optional abilities: undefined when the printer cannot. */
   home?(): Promise<void>;
   jog?(axis: "x" | "y" | "z", mm: number): Promise<void>;

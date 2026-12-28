@@ -304,6 +304,11 @@ async function slicePlate(body, job) {
       const n = Number(overrides[key]);
       overrides[key] = Number.isInteger(n) && n >= 1 && n <= asked.length && !chosen ? String(plan.slotOf(n)) : "0";
     }
+    // Klipper can skip an object mid-print only when the G-code names each one (EXCLUDE_OBJECT_DEFINE).
+    if (engine === "orca") {
+      overrides.gcode_label_objects ??= "1";
+      overrides.exclude_object ??= "1";
+    }
     // The prime tower's spot is one per plate in the slicers' own files.
     for (const key of ["wipe_tower_x", "wipe_tower_y"]) if (key in overrides && !Array.isArray(overrides[key])) overrides[key] = [String(overrides[key])];
 

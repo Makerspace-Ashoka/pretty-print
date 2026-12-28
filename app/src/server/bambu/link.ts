@@ -3,6 +3,7 @@ import mqtt, { type MqttClient } from "mqtt";
 import { knownFamily } from "@shared/tray-match";
 import type { AmsTray, PrinterState } from "@shared/printer-state";
 
+import { ackError, ackSucceeded } from "./ack";
 import { bambuAlerts } from "./errors";
 import { homedOf, keepBothNozzles, rangesOf, readingsOf, supportOf, type ToolheadSupport } from "./readings";
 
@@ -219,6 +220,26 @@ export class PrinterLink {
   /** Which form of each toolhead command it takes (see readings.ts). */
   get support(): ToolheadSupport {
     return supportOf(this.report);
+  }
+
+  /** The objects it says it has skipped in the print in hand (s_obj: their identify_ids). */
+  get skippedObjects(): number[] {
+    const list = this.report.s_obj;
+    return Array.isArray(list) ? list.map(num).filter((n): n is number => n !== null) : [];
+  }
+
+  /** The G-code inside the print's 3MF ("/data/Metadata/plate_2.gcode"), which says which plate it is. */
+  get gcodeFile(): string | null {
+    return typeof this.report.gcode_file === "string" ? this.report.gcode_file : null;
+  }
+
+  /**
+   * Stop printing these objects (identify_ids) and carry on with the rest, as Bambu Studio's Skip objects
+   * does. Resolves once the printer agrees, or when it does not answer (older firmware stays quiet).
+   */
+  async skipObjects(ids: number[]): Promise<void> {
+    const ack = await this.command("skip_objects", { obj_list: ids }, 8000);
+    if (ack && !ackSucceeded(ack)) throw ackError(ack, "skip those objects");
   }
 
   onChange(listener: (state: PrinterState) => void) {

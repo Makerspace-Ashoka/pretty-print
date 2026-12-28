@@ -11,6 +11,8 @@ import {
 import { cameraKindOf, rtspUrlOf } from "@server/bambu/camera-frames";
 import { maskUrl } from "@server/security/mask";
 import { markStoppedPlate } from "@server/bambu/controls";
+import { noObjectsWhy, printObjectsOf, skipObjectsOn } from "@server/print-objects";
+import { MAX_SKIP, skipBlocked, skipProblem, type PrintObjectsView, type SkipObjectsInput } from "@shared/print-objects";
 import {
   getBambuLink,
   getLink,
@@ -343,6 +345,10 @@ const TuneBody = z.union([
   z.object({ fan: z.number().int("A whole number from 0 to 100.").min(0, "A whole number from 0 to 100.").max(100, "A whole number from 0 to 100.") }).strict(),
   z.object({ speed: z.enum(SPEED_MODES) }).strict(),
 ]) satisfies z.ZodType<TuneInput, unknown>;
+
+const SkipBody = z.object({
+  ids: z.array(z.string().min(1).max(200)).min(1).max(MAX_SKIP),
+}) satisfies z.ZodType<SkipObjectsInput, unknown>;
 
 const Control = z.object({
   action: z.enum(PRINTER_ACTIONS),
@@ -1093,6 +1099,46 @@ export const printerRoutes = new Hono()
     const plate =
       action === "stop" || (action === "estop" && wasPrinting) ? await markStoppedPlate(printer.id, subtask) : null;
     return c.json({ ok: true, plate });
+  })
+
+  /** The objects in what it is printing now, with those it has skipped, for the Skip objects dialog. */
+  .get("/:code/objects", async (c) => {
+    const [printer] = await db
+      .select()
+      .from(printers)
+      .where(eq(printers.code, normaliseCode(c.req.param("code"))))
+      .limit(1);
+    if (!printer) throw notFound();
+    const link = getLink(printer.id);
+    const blocked = skipBlocked({ configured: isConfigured(printer), link: kindOf(printer), live: link?.state ?? null });
+    if (blocked || !link) return c.json({ objects: [], problem: blocked ?? "The printer is not connected right now." } satisfies PrintObjectsView);
+    const objects = await printObjectsOf(printer, link);
+    return c.json({ objects: objects ?? [], problem: objects ? null : noObjectsWhy(link) } satisfies PrintObjectsView);
+  })
+
+  /** Skip some objects of the print in hand: the printer leaves them out and carries on with the rest. */
+  .post("/:code/skip", async (c) => {
+    const { ids } = await body(c, SkipBody);
+    const [printer] = await db
+      .select()
+      .from(printers)
+      .where(eq(printers.code, normaliseCode(c.req.param("code"))))
+      .limit(1);
+    if (!printer) throw notFound();
+    const link = getLink(printer.id);
+    const blocked = skipBlocked({ configured: isConfigured(printer), link: kindOf(printer), live: link?.state ?? null });
+    if (blocked || !link) throw new HttpError(409, blocked ?? "The printer is not connected right now.");
+    const objects = await printObjectsOf(printer, link);
+    if (!objects) throw new HttpError(409, noObjectsWhy(link));
+    const problem = skipProblem(ids, objects);
+    if (problem) throw new HttpError(409, problem);
+    const fresh = ids.filter((id) => !objects.find((o) => o.id === id)!.skipped);
+    try {
+      await skipObjectsOn(link, fresh);
+    } catch (error) {
+      throw new HttpError(502, (error as Error).message);
+    }
+    return c.json({ ok: true, skipped: fresh.length });
   })
 
   /**

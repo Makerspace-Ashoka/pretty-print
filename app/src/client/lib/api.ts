@@ -61,6 +61,7 @@ import type { MachineSettingsInput, MachineSettingsView } from "@shared/machine-
 import { FILAMENTS, filamentsVersion, setFilaments, watchFilaments, type Filament } from "@shared/filaments";
 import type { PlateStatus, SettablePlateStatus } from "@shared/status";
 import type { TempSample } from "@shared/printer-temps";
+import type { PrintObjectsView, SkipObjectsInput } from "@shared/print-objects";
 
 import { HELD_MS, createHeld, type Wish } from "./held";
 
@@ -748,6 +749,26 @@ export function usePrinterControl() {
     mutationFn: ({ code, action }: { code: string; action: PrinterAction }) =>
       request<{ ok: true; plate: string | null }>(`/printers/${encodeURIComponent(code)}/control`, { method: "POST", json: { action } satisfies PrinterControlInput }),
     onSettled: () => Promise.all([client.invalidateQueries({ queryKey: keys.printers }), client.invalidateQueries({ queryKey: ["plates"] })]),
+  });
+}
+
+/** The objects in what a printer is printing, while the Skip objects dialog is open: read again every few seconds. */
+export const usePrintObjects = (code: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ["print-objects", code] as const,
+    queryFn: ({ signal }) => request<PrintObjectsView>(`/printers/${encodeURIComponent(code)}/objects`, { signal }),
+    enabled,
+    refetchInterval: enabled ? 4000 : false,
+    staleTime: 0,
+  });
+
+/** Skip some objects of the running print. */
+export function useSkipObjects() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ code, ids }: { code: string; ids: string[] }) =>
+      request<{ ok: true; skipped: number }>(`/printers/${encodeURIComponent(code)}/skip`, { method: "POST", json: { ids } satisfies SkipObjectsInput }),
+    onSettled: (_d, _e, { code }) => client.invalidateQueries({ queryKey: ["print-objects", code] }),
   });
 }
 

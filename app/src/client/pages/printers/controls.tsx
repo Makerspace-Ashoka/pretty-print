@@ -8,6 +8,8 @@ import { useToast } from "@client/ui/toast";
 import type { PrinterView } from "@shared/api";
 import { controlProblem, controlsShown, lightProblem, type PrinterAction } from "@shared/printer-controls";
 
+import { SkipObjectsButton } from "./skip-objects";
+
 const LOOK: Record<PrinterAction, { icon: IconName; label: string; busy: string }> = {
   home: { icon: "nozzle", label: "Home", busy: "Homing" },
   pause: { icon: "pause", label: "Pause", busy: "Pausing" },
@@ -19,7 +21,7 @@ const LOOK: Record<PrinterAction, { icon: IconName; label: string; busy: string 
 
 /**
  * The printer's own buttons, for whatever it is running (a print from
- * Bambu Studio too): Pause or Resume and Cancel while printing. (The
+ * Bambu Studio too): Pause or Resume, Cancel and Skip objects while printing. (The
  * move, heat and filament controls are their own section, in toolhead.tsx.)
  * A button that can't be used says why when you point at it.
  */
@@ -76,6 +78,8 @@ export function PrinterControls({
           </Button>
         );
       })}
+      {/* While a print is on (paused too): skip the objects that went wrong. */}
+      {shown.includes("stop") && <SkipObjectsButton printer={printer} />}
       <Dialog
         open={cancelling}
         onClose={() => setCancelling(false)}

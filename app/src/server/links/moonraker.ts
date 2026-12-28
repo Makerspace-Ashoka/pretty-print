@@ -9,6 +9,7 @@ import type {
 } from "@shared/printer-state";
 
 import type { TuneInput } from "@shared/printer-controls";
+import { klipperObjects, type PrintObject } from "@shared/print-objects";
 
 import { PrettyScreen, type ScreenReport, type ScreenStatus } from "./pretty-screen";
 import type { Link } from "./types";
@@ -684,6 +685,7 @@ export class MoonrakerLink implements Link {
             "toolhead",
             "webhooks",
             "extruder",
+            "exclude_object",
           ].includes(n) ||
           /^extruder\d+$/.test(n) ||
           /filament|tool|rfid|mmu/i.test(n) ||
@@ -994,6 +996,19 @@ export class MoonrakerLink implements Link {
       if (Object.keys(r).length > 0) out.push({ t: now - back * 1000, r });
     }
     return out.reverse();
+  }
+
+  /** The objects Klipper knows in this print (exclude_object), or null when it has no [exclude_object] or the file defines none. */
+  printObjects(): PrintObject[] | null {
+    if (!isObject(this.status.exclude_object)) return null;
+    const objects = klipperObjects(this.status.exclude_object);
+    return objects.length ? objects : null;
+  }
+
+  /** Klipper's EXCLUDE_OBJECT, one line per name. Names come only from its own list (see print-objects.ts). */
+  async skipObjects(ids: string[]) {
+    if (ids.some((id) => !/^[^\s;"'=]+$/.test(id))) throw new Error("That object's name can't be sent to Klipper.");
+    await this.gcode(ids.map((id) => `EXCLUDE_OBJECT NAME=${id}`));
   }
 
   async firmwareRestart() {

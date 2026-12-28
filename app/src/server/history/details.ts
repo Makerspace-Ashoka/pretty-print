@@ -240,10 +240,11 @@ export function parseSliceInfo(xml: string): RunDetails | null {
 const MAX_3MF_BYTES = 60 * 1024 * 1024;
 
 /**
- * Reads slice_info.config from the print's .3mf on the Bambu printer's storage, over the same FTPS
- * the portal sends files with. Prints from Bambu Cloud or the SD card are often not there: then null.
+ * The files `want` picks out of the print's .3mf on the Bambu printer's storage, read over the same FTPS the
+ * portal sends files with, and where it was found. Prints from Bambu Cloud or the SD card are often not there:
+ * then null.
  */
-export async function bambuSliceInfo(host: string, accessCode: string, subtask: string): Promise<RunDetails | null> {
+export async function bambuPrintFiles(host: string, accessCode: string, subtask: string, want: (name: string) => boolean): Promise<{ files: Record<string, Uint8Array>; remote: string } | null> {
   const client = new Client(15_000);
   try {
     await client.access({ host, port: 990, user: "bblp", password: accessCode, secure: "implicit", secureOptions: { rejectUnauthorized: false, host } });
@@ -257,12 +258,8 @@ export async function bambuSliceInfo(host: string, accessCode: string, subtask: 
       if (size <= 0 || size > MAX_3MF_BYTES) continue;
       const chunks: Buffer[] = [];
       await client.downloadTo(new Writable({ write: (chunk, _e, done) => (chunks.push(chunk), done()) }), remote);
-      const files = unzipSync(new Uint8Array(Buffer.concat(chunks)), { filter: (f) => f.name === "Metadata/slice_info.config" || /^Metadata\/plate_\d+\.png$/.test(f.name) });
-      const info = files["Metadata/slice_info.config"];
-      if (!info) continue;
-      const details = parseSliceInfo(Buffer.from(info).toString("utf8"));
-      const picture = Object.entries(files).find(([name]) => name.endsWith(".png"))?.[1];
-      if (details) return { ...details, file: remote.slice(1), raw: { ...details.raw, remote }, picture };
+      const files = unzipSync(new Uint8Array(Buffer.concat(chunks)), { filter: (f) => want(f.name) });
+      if (files["Metadata/slice_info.config"]) return { files, remote };
     }
     return null;
   } catch {
@@ -270,6 +267,15 @@ export async function bambuSliceInfo(host: string, accessCode: string, subtask: 
   } finally {
     client.close();
   }
+}
+
+/** Reads slice_info.config (the filaments and weight) and the plate's picture from the print's .3mf on the Bambu printer. */
+export async function bambuSliceInfo(host: string, accessCode: string, subtask: string): Promise<RunDetails | null> {
+  const found = await bambuPrintFiles(host, accessCode, subtask, (name) => name === "Metadata/slice_info.config" || /^Metadata\/plate_\d+\.png$/.test(name));
+  if (!found) return null;
+  const details = parseSliceInfo(Buffer.from(found.files["Metadata/slice_info.config"]!).toString("utf8"));
+  const picture = Object.entries(found.files).find(([name]) => name.endsWith(".png"))?.[1];
+  return details ? { ...details, file: found.remote.slice(1), raw: { ...details.raw, remote: found.remote }, picture } : null;
 }
 
 /**
