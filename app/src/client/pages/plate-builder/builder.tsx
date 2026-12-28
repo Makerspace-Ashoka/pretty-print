@@ -1379,6 +1379,9 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
     const done = (key: string, plate: PlateDetail, wrote: boolean) => {
       out.set(key, plate);
       setCodes((all) => ({ ...all, [key]: plate.code }));
+      // A new plate is a saved one now: a reload, or coming back, opens it rather than starting another. Only the
+      // address changes (not a navigation, which would start the builder over). Several tabs have no one address.
+      if (!editing && tabs.length === 1) window.history.replaceState(window.history.state, "", `/plates/${encodeURIComponent(plate.code)}/edit`);
       // The server may have numbered the name ("Untitled (2)"): show it, unless someone typed over it meanwhile.
       setNames((all) => (all[key] === asked.get(key)!.name ? { ...all, [key]: plate.name } : all));
       if (wrote) setSavedAs((all) => ({ ...all, [key]: { layout: asked.get(key)!.layout, choices: asked.get(key)!.choices, filaments: asked.get(key)!.filaments } }));
@@ -2120,7 +2123,8 @@ export function Builder({ start, options, live, onReload }: { start: Start; opti
             <Button kind="ghost" onClick={() => setConflict(null)}>
               Not now
             </Button>
-            <Button icon="refresh" onClick={onReload}>
+            {/* A new plate saved once opens again as that plate, not as another new one. */}
+            <Button icon="refresh" onClick={() => (!editing && tabs.length === 1 && codes[tab] ? void navigate(`/plates/${encodeURIComponent(codes[tab]!)}/edit`, { replace: true }) : onReload())}>
               Reload the parts
             </Button>
           </>

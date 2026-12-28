@@ -115,7 +115,7 @@ describe.skipIf(!url)("moving a sent plate to another printer (database)", () =>
     if (!m) return;
     const { db, schema } = m;
     const { eq } = await import("drizzle-orm");
-    await db.delete(schema.plates).where(eq(schema.plates.id, plateId));
+    await db.delete(schema.plates).where(eq(schema.plates.createdBy, userId));
     await db.delete(schema.jobs).where(eq(schema.jobs.ownerId, userId));
     await db.delete(schema.sessions).where(eq(schema.sessions.userId, userId));
     await db.delete(schema.users).where(eq(schema.users.id, userId));
@@ -189,5 +189,29 @@ describe.skipIf(!url)("moving a sent plate to another printer (database)", () =>
     expect(res.status).toBe(202);
     expect((await res.json()) as PlateDetail).toMatchObject({ status: "slicing", printError: null });
     await settled();
+  });
+
+  const make = (parts: string[]) =>
+    call("POST", "/plates", { plates: [{ ...on(otherCode), after: "save", parts: parts.map((partId) => ({ partId, paint: NO_PAINT, matrices: partId === part.a ? [IDENTITY, IDENTITY, IDENTITY] : [IDENTITY] })) }] });
+
+  it("keeps a plate that could not be sliced until all its parts are on others, then drops it", async () => {
+    const { eq } = await import("drizzle-orm");
+    await m.db.delete(m.schema.plates).where(eq(m.schema.plates.id, plateId));
+    const [bad] = (await (await make([part.a, part.b])).json()) as PlateDetail[];
+    await m.db.update(m.schema.plates).set({ status: "failed", error: "No." }).where(eq(m.schema.plates.id, bad!.id));
+    // Part B still waits: the failed plate is where it is.
+    expect((await make([part.a])).status).toBe(201);
+    expect((await call("GET", `/plates/${bad!.code}`)).status).toBe(200);
+    expect((await make([part.b])).status).toBe(201);
+    expect((await call("GET", `/plates/${bad!.code}`)).status).toBe(404);
+  });
+
+  it("never drops a failed plate that was sent, or whose print failed", async () => {
+    const { eq } = await import("drizzle-orm");
+    await m.db.delete(m.schema.plates).where(eq(m.schema.plates.createdBy, userId));
+    const [bad] = (await (await make([part.b])).json()) as PlateDetail[];
+    await m.db.update(m.schema.plates).set({ status: "failed", printError: "Stopped.", sentRevision: 1 }).where(eq(m.schema.plates.id, bad!.id));
+    expect((await make([part.b])).status).toBe(201);
+    expect((await call("GET", `/plates/${bad!.code}`)).status).toBe(200);
   });
 });

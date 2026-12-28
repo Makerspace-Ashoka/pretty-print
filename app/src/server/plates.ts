@@ -1,5 +1,5 @@
 import { clampColour, clashWords, colourOfCopy, filamentsOf, kindClash, plateSlotsUsed } from "@shared/plate-filaments";
-import { TransactionRollbackError, and, asc, count, desc, eq, ilike, inArray, isNull, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, isNull, ne, notInArray, or, type SQL, sql, TransactionRollbackError } from "drizzle-orm";
 
 import { getLink } from "@server/bambu/monitor";
 import { linkKindOf } from "@server/links/config";
@@ -283,6 +283,45 @@ export async function waitingCopies(tx: Tx, ids: readonly string[]): Promise<Map
     .groupBy(plateObjects.partId);
   const heldOf = new Map(held.map((h) => [h.partId, h.n]));
   return new Map(rows.map((r) => [r.id, Math.max(0, r.quantity - r.printedByHand - (heldOf.get(r.id) ?? 0))]));
+}
+
+/**
+ * Plates whose slicing failed, whose parts have all gone on other plates since: nothing is left on them to print, so
+ * they go when one of their parts is plated again. Only this person's own, never one that was sent, printed or sliced.
+ * Asked after the new plates (`madeIds`) are written, in the same transaction. Answers their pictures, to remove once it holds.
+ */
+export async function dropReplaced(tx: Tx, madeIds: readonly string[], by: string): Promise<string[]> {
+  if (madeIds.length === 0) return [];
+  const now = await tx.selectDistinct({ partId: plateObjects.partId }).from(plateObjects).where(inArray(plateObjects.plateId, [...madeIds]));
+  if (now.length === 0) return [];
+  const failed = await tx
+    .selectDistinct({ id: plates.id })
+    .from(plates)
+    .innerJoin(plateObjects, eq(plateObjects.plateId, plates.id))
+    .where(
+      and(
+        eq(plates.status, "failed"),
+        eq(plates.createdBy, by),
+        eq(plates.demo, false),
+        isNull(plates.outputPath),
+        isNull(plates.printError),
+        isNull(plates.sentRevision),
+        notInArray(plates.id, [...madeIds]),
+        inArray(plateObjects.partId, now.map((o) => o.partId)),
+      ),
+    );
+  const files: string[] = [];
+  for (const { id } of failed) {
+    const parts = await tx.selectDistinct({ partId: plateObjects.partId }).from(plateObjects).where(eq(plateObjects.plateId, id));
+    const waiting = await waitingCopies(tx, parts.map((p) => p.partId));
+    if ([...waiting.values()].some((n) => n > 0)) continue;
+    // Tried again a moment ago: it is not failed any more, and stays.
+    const [row] = await tx.delete(plates).where(and(eq(plates.id, id), eq(plates.status, "failed"))).returning();
+    if (!row) continue;
+    console.log(`[plates] ${row.code} could not be sliced and its parts are on other plates now: removed`);
+    files.push(...[row.thumbPath, row.printPicturePath, row.printPictureSmallPath].filter((p) => p !== null));
+  }
+  return files;
 }
 
 /** A part's extra copies: the last `extras` of its matrices, never more than it has. */

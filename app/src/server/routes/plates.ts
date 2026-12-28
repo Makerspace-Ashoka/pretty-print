@@ -15,6 +15,7 @@ import {
   DEMO_NEVER_SENT,
   claimCopies,
   doneAsExtras,
+  dropReplaced,
   extrasAsOwn,
   getPlate,
   getPlateById,
@@ -288,7 +289,7 @@ export const plateRoutes = new Hono()
     const resolved = await Promise.all(data.plates.map(resolvePlateInput));
     // A plate on a printer with several nozzles may hold several colours: it is one plate, never split here.
     for (const [i, plate] of data.plates.entries()) plate.parts = resolved[i]!.parts;
-    const ids = await inTransaction(async (tx) => {
+    const { ids, files } = await inTransaction(async (tx) => {
       await ownPartsOnly(tx, admin, data.plates.flatMap((p) => p.parts.map((part) => part.partId)));
       for (const plate of data.plates) plate.parts = await doneAsExtras(tx, plate.parts);
       const owned = await extrasAsOwn(tx, data.plates.map((p) => p.parts));
@@ -320,8 +321,9 @@ export const plateRoutes = new Hono()
         await writeContents(tx, row.id, input.parts);
         made.push(row.id);
       }
-      return made;
+      return { ids: made, files: await dropReplaced(tx, made, admin.id) };
     });
+    for (const path of files) removeStored(path);
     // Drafts stay as they are: runSlice only takes plates that are slicing.
     for (const id of ids) void runSlice(id);
     announce("plates", "jobs", "queue");
