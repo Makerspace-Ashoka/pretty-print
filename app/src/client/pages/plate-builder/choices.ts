@@ -135,7 +135,8 @@ export function withProfile(choices: Choices, printer: Printer, processPreset: s
 
 /** "0.20mm High Quality @BBL P2S" or "0.16 Optimal @Snapmaker U1 (0.4 nozzle)", taken apart. */
 export function parseProcess(process: string): { height: string; kind: string } | null {
-  const m = /^(\d*\.?\d+)\s*(?:mm)?\s+(.+?)\s*@/.exec(process);
+  // A profile renamed on the printer's page may have no "@printer" part: "0.15mm SPEED".
+  const m = /^(\d*\.?\d+)\s*(?:mm)?\s+(.+?)\s*(?:@|$)/.exec(process);
   if (!m) return null;
   const kind = m[2]!.replace(/ settings$/i, "").trim();
   // Prusa shouts its kinds ("STRUCTURAL"): say them like the others.

@@ -331,6 +331,26 @@ const SETTING_KEYS = [
   "brim_type",
   "brim_width",
   "raft_layers",
+  // Read by the plate builder too (settingsFromPreset): without them it shows the slicer's defaults, not the preset's.
+  "layer_height",
+  "seam_slope_type",
+  "seam_slope_conditional",
+  "scarf_angle_threshold",
+  "seam_slope_min_length",
+  "seam_slope_steps",
+  "seam_slope_inner_walls",
+  "support_style",
+  "support_top_z_distance",
+  "support_interface_top_layers",
+  "support_object_xy_distance",
+  "ironing_type",
+  "enable_prime_tower",
+  "prime_tower_width",
+  "prime_tower_brim_width",
+  "interlocking_beam",
+  "interlocking_beam_width",
+  "interlocking_depth",
+  "interlocking_beam_layer_count",
 ];
 
 /** What a resolved process preset says for those keys, as plain strings. Keys it does not have are left out. */

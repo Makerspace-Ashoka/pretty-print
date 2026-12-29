@@ -27,7 +27,7 @@ export type TowerBox = {
 
 /** "0.20mm Standard @BBL H2C" → 0.2. */
 export const layerHeightOf = (process: string) => {
-  const n = Number(/^(\d+(?:\.\d+)?)\s*mm/i.exec(process)?.[1]);
+  const n = Number(/^(\d+(?:\.\d+)?)\s*(?:mm)?\s/i.exec(process)?.[1]);
   return Number.isFinite(n) && n > 0 ? n : 0.2;
 };
 

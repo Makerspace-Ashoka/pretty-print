@@ -275,12 +275,12 @@ export function Panel({ options, material, colourHex, colourName, printerView, p
   };
 
   const rows = useOpenRows();
-  // A fine-tune row is edited when it no longer matches the quality profile (the slicer's defaults stand in for unset values).
+  // A fine-tune row is edited when it no longer matches the quality profile. A value the plate leaves out slices as the profile's, so it is not edited.
   const baseline = presetSettings(printer, choices.processPreset);
   const valueOf = (from: PrintSettings, k: keyof PrintSettings) => JSON.stringify(from[k] ?? (SEAM_AND_COLOUR_DEFAULTS as Partial<PrintSettings>)[k] ?? null);
   /** The picked objects have one of these of their own. */
   const isOwn = (...keys: ObjectSettingKey[]) => Boolean(objects?.some((o) => keys.some((k) => o[k] !== undefined)));
-  const edited = (...keys: Array<keyof PrintSettings>) => objects ? isOwn(...(keys as ObjectSettingKey[])) : printer.processes.length > 0 && keys.some((k) => valueOf(s, k) !== valueOf(baseline, k));
+  const edited = (...keys: Array<keyof PrintSettings>) => objects ? isOwn(...(keys as ObjectSettingKey[])) : printer.processes.length > 0 && keys.some((k) => s[k] !== undefined && valueOf(s, k) !== valueOf(baseline, k));
   const scarf = s.scarf ?? SEAM_AND_COLOUR_DEFAULTS.scarf;
   // A value the plate leaves out is the profile's own; with neither, the slicer's.
   const own = <K extends keyof typeof FALLBACK>(k: K) => (s[k] ?? baseline[k] ?? FALLBACK[k]) as NonNullable<PrintSettings[K]>;
