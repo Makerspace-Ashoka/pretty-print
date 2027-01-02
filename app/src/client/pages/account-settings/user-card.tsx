@@ -48,7 +48,7 @@ export function UserCard({ user, open, index, onOpen }: { user: UserCardData; op
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-2">
             <span className="truncate text-[0.96rem] font-semibold text-text">{user.name}</span>
-            {user.role !== "member" && <RoleTag role={user.role} />}
+            <RoleTag role={user.role} />
           </span>
           <span className="mt-1 flex min-w-0 items-center gap-2 text-[0.82rem] text-quiet">
             <IdChip code={user.code} copy={false} className="flex-none" />

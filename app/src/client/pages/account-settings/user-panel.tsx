@@ -9,7 +9,7 @@ import { RequestError, useSetQuota, useUser } from "@client/lib/api";
 import { IdChip, JobBadge, Tag } from "@client/ui/badge";
 import { Button } from "@client/ui/button";
 import { NumberField } from "@client/ui/fields";
-import { Drawer } from "@client/ui/overlay";
+import { Dialog, Drawer } from "@client/ui/overlay";
 import { PixelIcon } from "@client/ui/pixel/icons";
 import { QuotaBar } from "@client/ui/quota-bar";
 import { EmptyState } from "@client/ui/scene/empty-state";
@@ -137,15 +137,17 @@ function LimitEditor({ user }: { user: UserCard }) {
   const set = useSetQuota();
   const toast = useToast();
   const [doing, setDoing] = useState<Doing | null>(null);
+  const [asking, setAsking] = useState(false);
+  const first = user.name.split(" ")[0];
 
-  const send = (input: QuotaInput, what: Doing) => {
+  const send = (input: QuotaInput, what: Doing, done?: () => void) => {
     setDoing(what);
-    set.mutate({ code: user.code, input }, { onError: (error) => toast.oops(error), onSettled: () => setDoing(null) });
+    set.mutate({ code: user.code, input }, { onSuccess: () => done?.(), onError: (error) => toast.oops(error), onSettled: () => setDoing(null) });
   };
   const busy = (what: Doing, word: string) => doing === what && word;
   const add = (g: number) => setDraft((d) => Math.min(MAX_GRAMS, d + g));
-  const confirm = () => send(saved == null && draft === q.defaultLimit ? { default: true } : { grams: draft }, "save");
-  const changed = saved == null || draft !== saved;
+  const confirm = () => send({ grams: draft }, "save");
+  const changed = saved != null && draft !== saved;
   const after = draft - q.used;
 
   const box = (
@@ -184,11 +186,13 @@ function LimitEditor({ user }: { user: UserCard }) {
       <div className="flex flex-col gap-3">
         <p className="flex items-center gap-2 text-[0.92rem] text-quiet">
           <PixelIcon name="unlock" size={14} className="flex-none" />
-          No limit for {user.name.split(" ")[0]}.
+          No limit for {first}.
         </p>
-        <div className="text-[0.86rem] font-semibold text-text">Give them a limit</div>
-        {box}
-        {confirmRow}
+        <div>
+          <Button kind="main" icon="lock" onClick={() => send({ default: true }, "default")} busy={busy("default", "Adding")}>
+            Add limit
+          </Button>
+        </div>
       </div>
     );
 
@@ -207,7 +211,7 @@ function LimitEditor({ user }: { user: UserCard }) {
         )}
       </AnimatePresence>
       <div className="-ml-2.5 flex flex-wrap items-center gap-x-1 gap-y-1 pt-1">
-        <Button kind="ghost" size="s" icon="unlock" onClick={() => send({ off: true }, "off")} busy={busy("off", "Removing")} disabled={doing != null && doing !== "off"}>
+        <Button kind="danger" size="s" icon="unlock" onClick={() => setAsking(true)} disabled={doing != null}>
           Remove limit
         </Button>
         {q.custom && (
@@ -216,6 +220,23 @@ function LimitEditor({ user }: { user: UserCard }) {
           </Button>
         )}
       </div>
+      <Dialog
+        open={asking}
+        onClose={() => setAsking(false)}
+        title={`Remove ${first}'s limit?`}
+        footer={
+          <>
+            <Button onClick={() => setAsking(false)} autoFocus>
+              Keep it
+            </Button>
+            <Button kind="danger" icon="unlock" busy={busy("off", "Removing")} onClick={() => send({ off: true }, "off", () => setAsking(false))}>
+              Remove limit
+            </Button>
+          </>
+        }
+      >
+        <p className="text-[0.95rem] text-text">{first} can use as much filament as they like until you add a limit again.</p>
+      </Dialog>
     </div>
   );
 }
