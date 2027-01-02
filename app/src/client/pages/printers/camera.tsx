@@ -1,3 +1,4 @@
+import { Dialog as Base } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 
 import { cameraUrl, checkCamera, checkPlateCamera, plateCameraUrl } from "@client/lib/api";
@@ -34,6 +35,12 @@ export function LiveCamera({
     setState({ step: "connecting" });
   };
   const stop = () => setState({ step: "off" });
+  const [big, setBig] = useState(false);
+  useEffect(() => {
+    if (state.step !== "live") setBig(false);
+  }, [state.step]);
+  const broken = () => setState({ step: "failed", message: "The camera stopped sending pictures." });
+  const src = plate ? plateCameraUrl(plate, take) : cameraUrl(printer.code, take);
   useEffect(() => {
     if (request > 0) start();
     // Only when asked again.
@@ -80,7 +87,12 @@ export function LiveCamera({
   return (
     <div className="absolute inset-0 z-10" aria-live="polite">
       {state.step === "live" ? (
-        <Feed src={plate ? plateCameraUrl(plate, take) : cameraUrl(printer.code, take)} name={printer.name} onBroken={() => setState({ step: "failed", message: "The camera stopped sending pictures." })} />
+        // One stream at a time: the small one lets go while the big one shows.
+        big ? (
+          <div className="size-full bg-black" />
+        ) : (
+          <Feed src={src} name={printer.name} onBroken={broken} />
+        )
       ) : state.step === "connecting" ? (
         <div className="grid size-full place-items-center bg-black/55">
           <span className="px inline-flex items-center gap-2 bg-card px-3 py-2 text-[0.9rem] font-semibold [--px-c:var(--color-rule)]">
@@ -116,7 +128,46 @@ export function LiveCamera({
           {state.step === "failed" ? "Close" : "Stop"}
         </Button>
       </div>
+      {state.step === "live" && (
+        <>
+          <BareIcon icon="expand" label="Bigger camera" onClick={() => setBig(true)} className="absolute bottom-2 right-2" />
+          <BigCamera open={big} onClose={() => setBig(false)} src={src} name={printer.name} onBroken={broken} />
+        </>
+      )}
     </div>
+  );
+}
+
+/** An icon alone over the pictures: white with a dark edge, so it reads on any feed. */
+function BareIcon({ icon, label, onClick, className = "" }: { icon: "expand" | "x"; label: string; onClick?: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className={`grid size-9 cursor-pointer place-items-center border-0 bg-transparent p-0 text-white opacity-85 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] transition-opacity hover:opacity-100 focus-visible:opacity-100 ${className}`}
+    >
+      <PixelIcon name={icon} size={22} className="wiggle" />
+    </button>
+  );
+}
+
+/** The feed as big as the window allows, over everything, with a cross to close it. */
+function BigCamera({ open, onClose, src, name, onBroken }: { open: boolean; onClose: () => void; src: string; name: string; onBroken: () => void }) {
+  return (
+    <Base.Root open={open} onOpenChange={(next) => !next && onClose()}>
+      <Base.Portal>
+        <Base.Overlay className="fixed inset-0 z-50 bg-black/85" />
+        <Base.Content aria-describedby={undefined} className="fixed inset-0 z-50 grid place-items-center p-3 outline-none sm:p-8" onClick={(e) => e.target === e.currentTarget && onClose()}>
+          <Base.Title className="sr-only">{`${name} camera`}</Base.Title>
+          <div className="relative h-full w-full">
+            <Feed src={src} name={name} onBroken={onBroken} />
+            <BareIcon icon="x" label="Close" onClick={onClose} className="absolute right-2 top-2" />
+          </div>
+        </Base.Content>
+      </Base.Portal>
+    </Base.Root>
   );
 }
 
