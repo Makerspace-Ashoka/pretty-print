@@ -10,7 +10,7 @@ import { PixelIcon } from "@client/ui/pixel/icons";
 import { Select } from "@client/ui/select";
 import { useToast } from "@client/ui/toast";
 import type { PrinterInput, PrinterView } from "@shared/api";
-import { BED_TYPES } from "@shared/print-settings";
+import { BED_TYPES, bedLabel } from "@shared/print-settings";
 
 import { missingOf } from "./words";
 
@@ -242,7 +242,7 @@ export function SetUpForm({
             label="Build plate"
             value={bedType}
             onChange={setBedType}
-            options={BED_TYPES.map((b) => ({ value: b as string, label: b }))}
+            options={BED_TYPES.map((b) => ({ value: b as string, label: bedLabel(b) }))}
             hint="The plate on the printer. Slicing uses its temperatures."
           />
         </>

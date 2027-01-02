@@ -14,6 +14,7 @@ import { PixelIcon } from "@client/ui/pixel/icons";
 import type { PrinterView } from "@shared/api";
 import { relativeTime } from "@shared/format";
 import { mm } from "@shared/nozzles";
+import { bedLabel } from "@shared/print-settings";
 
 import { PrinterAlerts } from "../printers/alerts";
 import { PrinterHistory } from "./history";
@@ -378,7 +379,7 @@ function Lan({ printer, onChange }: { printer: PrinterView; onChange: () => void
               <Fact label="Access code">
                 <Saved yes={printer.hasAccessCode} />
               </Fact>
-              <Fact label="Plate type">{printer.bedType || <NotSet />}</Fact>
+              <Fact label="Plate type">{bedLabel(printer.bedType) || <NotSet />}</Fact>
             </>
           )}
           {printer.link === "moonraker" && (

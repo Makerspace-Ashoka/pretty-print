@@ -7,7 +7,7 @@ import { PixelIcon } from "@client/ui/pixel/icons";
 import { Card, Fact } from "@client/ui/surface";
 import type { Person, PlateDetail } from "@shared/api";
 import { formatDuration, formatGrams, relativeTime } from "@shared/format";
-import { BRIM_MODES, brimHasWidth, INFILL_PATTERNS } from "@shared/print-settings";
+import { BRIM_MODES, bedLabel, brimHasWidth, INFILL_PATTERNS } from "@shared/print-settings";
 
 import { tidyPreset } from "./words";
 
@@ -33,7 +33,7 @@ export function PlateFacts({ plate }: { plate: PlateDetail }) {
     [plate.filaments.length > 1 ? "Filaments" : "Filament", <FilamentChips filaments={plate.filaments} className="!text-[0.94rem]" />],
     ["Quality", tidyPreset(plate.processPreset)],
     [plate.filaments.length > 1 ? "Filament profiles" : "Filament profile", [...new Set(plate.filaments.map((f) => tidyPreset(f.profile)))].join(", ") || tidyPreset(plate.filamentPreset)],
-    ["Bed", plate.bedType],
+    ["Bed", bedLabel(plate.bedType)],
   ];
   if (plate.grams != null) facts.push(["Weight", mono(formatGrams(plate.grams))]);
   if (plate.seconds != null) facts.push(["Print time", mono(formatDuration(plate.seconds))]);

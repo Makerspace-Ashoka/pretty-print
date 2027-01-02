@@ -78,6 +78,8 @@ export const BED_TYPES = ["Textured PEI Plate", "Cool Plate", "Engineering Plate
 export type BedType = (typeof BED_TYPES)[number];
 /** The sheet a printer is assumed to have unless told otherwise. */
 export const DEFAULT_BED_TYPE: BedType = "Textured PEI Plate";
+/** What a bed type is called on screen: the slicers call the smooth PEI sheet "High Temp Plate". */
+export const bedLabel = (v: string | null | undefined): string => (v === "High Temp Plate" ? "Smooth PEI / High Temp Plate" : (v ?? ""));
 /** A known bed type, or the default for blank or unknown ones. */
 export const bedTypeOf = (v: string | null | undefined): BedType => BED_TYPES.find((b) => b === v) ?? DEFAULT_BED_TYPE;
 
