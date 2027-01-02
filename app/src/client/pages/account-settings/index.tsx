@@ -50,27 +50,6 @@ function useEscBack(back: () => void) {
   }, [back]);
 }
 
-/** The "Admin" heading in the tabs, drawn like the sidebar's. */
-function AdminHeading() {
-  return (
-    <div className="flex items-center gap-2 font-hand text-[0.9rem] text-quiet max-md:hidden md:mb-1 md:mt-5 md:px-3">
-      Admin
-      <svg aria-hidden viewBox="0 0 60 8" preserveAspectRatio="none" className="h-2 flex-1 text-text/25" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
-        <path d="M2 4.5Q12 2 22 4.2T42 4Q52 2.6 58 4.4" />
-      </svg>
-    </div>
-  );
-}
-
-/** A short squiggle between the tab groups when they sit in a row (phones). */
-function RowBreak() {
-  return (
-    <svg aria-hidden viewBox="0 0 8 24" className="mx-1 h-6 w-2 flex-none self-center text-text/25 md:hidden" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
-      <path d="M4 2Q6.5 7 4 12T4.4 22" />
-    </svg>
-  );
-}
-
 function TabLink({ tab }: { tab: Tab }) {
   const where = useLocation();
   return (
@@ -157,15 +136,7 @@ export default function SettingsShell({ me, children }: { me: Me; children: Reac
             {YOU.map((tab) => (
               <TabLink key={tab.to} tab={tab} />
             ))}
-            {me.role === "admin" && (
-              <>
-                <RowBreak />
-                <AdminHeading />
-                {ADMIN.map((tab) => (
-                  <TabLink key={tab.to} tab={tab} />
-                ))}
-              </>
-            )}
+            {me.role === "admin" && ADMIN.map((tab) => <TabLink key={tab.to} tab={tab} />)}
           </nav>
         </aside>
         <main className="min-w-0">{children}</main>
