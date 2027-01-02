@@ -20,7 +20,7 @@ import { WobbleFilter } from "@client/ui/wobble";
 type Tab = { to: string; label: string; icon: IconName };
 
 const YOU: Tab[] = [{ to: "/settings/profile", label: "Profile", icon: "user" }];
-const ADMIN: Tab[] = [{ to: "/settings/roles", label: "Roles", icon: "lock" }];
+const ADMIN: Tab[] = [{ to: "/settings/users", label: "Users", icon: "user" }];
 
 type Came = { from?: string } | null;
 

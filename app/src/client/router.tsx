@@ -155,7 +155,7 @@ const Settings = lazy(() => import("@client/pages/settings"));
 const Kit = lazy(() => import("@client/pages/kit"));
 const SettingsShell = lazy(() => import("@client/pages/account-settings"));
 const AccountProfile = lazy(() => import("@client/pages/account-settings/profile"));
-const AccountRoles = lazy(() => import("@client/pages/account-settings/roles"));
+const AccountUsers = lazy(() => import("@client/pages/account-settings/users"));
 const Slicer = lazy(() => import("@client/pages/slicer"));
 
 export const router = createBrowserRouter([
@@ -169,7 +169,8 @@ export const router = createBrowserRouter([
         children: [
           { path: "/settings", element: <Navigate to="/settings/profile" replace /> },
           { path: "/settings/profile", element: <AccountProfile /> },
-          { element: <AdminOnly />, children: [{ path: "/settings/roles", element: <AccountRoles /> }] },
+          { path: "/settings/roles", element: <Navigate to="/settings/users" replace /> },
+          { element: <AdminOnly />, children: [{ path: "/settings/users", element: <AccountUsers /> }] },
         ],
       },
       {

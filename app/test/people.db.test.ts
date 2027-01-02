@@ -1,14 +1,14 @@
 /**
- * The Roles settings and the one-time avatar, against a real Postgres, with the test
+ * The Users settings, the live stream and the one-time avatar, against a real Postgres, with the test
  * sign-in (so roles live in this database). Runs only with TEST_DATABASE_URL set:
  *
- *   TEST_DATABASE_URL=postgresql://t:t@localhost:55432/t npx vitest run roles.db
+ *   TEST_DATABASE_URL=postgresql://t:t@localhost:55432/t npx vitest run people.db
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const url = process.env.TEST_DATABASE_URL;
 
-describe.skipIf(!url)("roles and avatars (database)", () => {
+describe.skipIf(!url)("people and avatars (database)", () => {
   let m: {
     db: typeof import("@server/db")["db"];
     schema: typeof import("@server/db/schema");
@@ -48,9 +48,9 @@ describe.skipIf(!url)("roles and avatars (database)", () => {
   });
 
   it("is a 404 for members", async () => {
-    expect((await call("member", "/roles")).status).toBe(404);
-    expect((await call("member", "/roles/people")).status).toBe(404);
-    expect((await call("member", `/roles/${who.other}`, "PUT", { role: "maker" })).status).toBe(404);
+    expect((await call("member", "/users")).status).toBe(404);
+    expect((await call("member", `/users/${who.other}`)).status).toBe(404);
+    expect((await call("member", "/users/U-XXXX/quota", "PATCH", { off: true })).status).toBe(404);
   });
 
   it("streams the printers' readings to admins, never to members", async () => {
@@ -80,42 +80,20 @@ describe.skipIf(!url)("roles and avatars (database)", () => {
     await Promise.all([admin.close(), member.close()]);
   });
 
-  it("lists admins and makers from this database", async () => {
-    const res = await call("admin", "/roles");
+  it("lists everyone for admins, with each member's limit", async () => {
+    const res = await call("admin", "/users?q=roles%20test");
     expect(res.status).toBe(200);
     const view = await res.json();
-    expect(view.source).toBe("local");
     expect(view.consoleUrl).toBeNull();
-    expect(view.admins.some((r: { userId: string }) => r.userId === who.admin)).toBe(true);
+    const byId = new Map(view.users.map((u: { id: string }) => [u.id, u]));
+    expect([...byId.keys()].sort()).toEqual([who.admin, who.member, who.other].sort());
+    expect((byId.get(who.admin) as { quota: { limit: number | null } }).quota.limit).toBeNull();
+    expect((byId.get(who.member) as { quota: { limit: number | null } }).quota.limit).toBe(120);
   });
 
-  it("finds people by name to add", async () => {
-    const res = await call("admin", "/roles/people?q=roles%20test%20other");
-    const list = await res.json();
-    expect(list.map((p: { id: string }) => p.id)).toEqual([who.other]);
-    expect(list[0].avatar).toBe(who.other);
-  });
-
-  it("does not let an admin remove their own admin role", async () => {
-    const res = await call("admin", `/roles/${who.admin}`, "PUT", { role: "member" });
-    expect(res.status).toBe(409);
-    expect((await res.json()).error).toMatch(/own admin/);
-  });
-
-  it("changes someone's role, seen on their next /api/me without signing in again", async () => {
-    expect((await (await call("other", "/me")).json()).role).toBe("member");
-    const res = await call("admin", `/roles/${who.other}`, "PUT", { role: "maker" });
-    expect(res.status).toBe(200);
-    expect((await res.json()).makers.some((r: { userId: string }) => r.userId === who.other)).toBe(true);
-    expect((await (await call("other", "/me")).json()).role).toBe("maker");
-    expect((await call("admin", `/roles/${who.other}`, "PUT", { role: "member" })).status).toBe(200);
-    expect((await (await call("other", "/me")).json()).role).toBe("member");
-  });
-
-  it("404s an unknown key and 400s a bad role", async () => {
-    expect((await call("admin", `/roles/${m.ids.uuidv7()}`, "PUT", { role: "maker" })).status).toBe(404);
-    expect((await call("admin", "/roles/z:abc", "PUT", { role: "maker" })).status).toBe(404);
-    expect((await call("admin", `/roles/${who.other}`, "PUT", { role: "boss" })).status).toBe(400);
+  it("gives members their own limit on /api/me, and nobody else one", async () => {
+    expect((await (await call("member", "/me")).json()).quota).toMatchObject({ used: 0, limit: 120, off: false });
+    expect((await (await call("admin", "/me")).json()).quota).toBeNull();
   });
 
   it("saves an avatar once, then 409", async () => {

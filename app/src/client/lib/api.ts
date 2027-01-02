@@ -16,7 +16,6 @@ import type {
   OrientInput,
   OrientResult,
   AvatarInput,
-  RoleInput,
   CatalogueModel,
   ControlInput,
   JobPage,
@@ -49,12 +48,13 @@ import type {
   SlicingView,
   SplitResult,
   Role,
-  RolePerson,
-  RolesView,
+  UserDetail,
+  UsersView,
   Topic,
   Upload,
   Weighed,
 } from "@shared/api";
+import type { QuotaInput } from "@shared/quota";
 import type { LightInput, PrinterAction, PrinterControlInput, ToolheadInput, TuneInput } from "@shared/printer-controls";
 import type { BackupView, RestorePreview, RestoreResult } from "@shared/printer-backups";
 import type { MachineSettingsInput, MachineSettingsView } from "@shared/machine-settings";
@@ -159,8 +159,8 @@ export const keys = {
   machine: (code: string) => ["printer-machine", code] as const,
   printOptions: ["print-options"] as const,
   catalogue: ["printer-catalogue"] as const,
-  roles: ["roles"] as const,
-  rolePeople: (q: string) => ["roles", "people", q] as const,
+  users: (query: { q: string; role: Role | null }) => ["users", "list", query] as const,
+  user: (code: string) => ["users", "detail", code] as const,
 };
 
 /* ---------- live updates ---------- */
@@ -189,10 +189,12 @@ export function useLiveUpdates() {
         // Each printer's card shows the plate on it, or its last one.
         if (topic === "plates") void client.invalidateQueries({ queryKey: keys.printers });
         // A printer's profiles are what the plate builder offers.
-        // Roles and avatars changed: who I am, and the roles list.
-        if (topic === "users") {
+        // Roles and avatars changed: who I am.
+        if (topic === "users") void client.invalidateQueries({ queryKey: keys.me });
+        // Prints changing changes how much filament each person has used.
+        if (topic === "jobs") {
           void client.invalidateQueries({ queryKey: keys.me });
-          void client.invalidateQueries({ queryKey: keys.roles });
+          void client.invalidateQueries({ queryKey: ["users"] });
         }
         if (topic === "profiles") void client.invalidateQueries({ queryKey: keys.printOptions });
         // A calibration print finishing is a print run like any other.
@@ -355,25 +357,32 @@ export function useSetAvatar() {
   });
 }
 
-/** Admins and makers, as Zitadel (or this database) has them. Admins only. */
-export const useRoles = () => useQuery({ queryKey: keys.roles, queryFn: () => request<RolesView>("/roles") });
-
-/** People who can be given a role, by name, email or code. */
-export const useRolePeople = (q: string) =>
-  useQuery({
-    queryKey: keys.rolePeople(q.trim()),
-    queryFn: () => request<RolePerson[]>(`/roles/people?q=${encodeURIComponent(q.trim())}`),
+/** Everyone who has signed in, with what they have used against their filament limit. Admins only. Keeps the last list on screen while typing. */
+export const useUsers = ({ q, role }: { q: string; role: Role | null }) => {
+  const query = { q: q.trim(), role };
+  return useQuery({
+    queryKey: keys.users(query),
+    queryFn: ({ signal }) => request<UsersView>(`/users${search({ q: query.q, role })}`, { signal }),
     placeholderData: keepPreviousData,
   });
+};
 
-export function useSetRole() {
+/** One person: their limit and their prints. Admins only. */
+export const useUser = (code: string | null) =>
+  useQuery({
+    queryKey: keys.user(code ?? ""),
+    queryFn: () => request<UserDetail>(`/users/${encodeURIComponent(code ?? "")}`),
+    enabled: !!code,
+  });
+
+/** Change one person's filament limit. */
+export function useSetQuota() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ key, role }: { key: string; role: Role }) => request<RolesView>(`/roles/${encodeURIComponent(key)}`, { method: "PUT", json: { role } satisfies RoleInput }),
-    onSuccess: (view) => {
-      client.setQueryData(keys.roles, view);
-      void client.invalidateQueries({ queryKey: keys.me });
-      void client.invalidateQueries({ queryKey: ["roles", "people"] });
+    mutationFn: ({ code, input }: { code: string; input: QuotaInput }) => request<UserDetail>(`/users/${encodeURIComponent(code)}/quota`, { method: "PATCH", json: input }),
+    onSuccess: (detail, { code }) => {
+      client.setQueryData(keys.user(code), detail);
+      void client.invalidateQueries({ queryKey: ["users"] });
     },
   });
 }
