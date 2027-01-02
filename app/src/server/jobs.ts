@@ -4,9 +4,11 @@ import { db } from "@server/db";
 import { jobParts, jobs, plateObjects, plates, users, type Job, type JobPart, type User } from "@server/db/schema";
 import { announce } from "@server/events";
 import { normaliseCode, objectCode, partCode, parsePartCode } from "@server/ids";
+import { memberQuotas } from "@server/quota";
 import { estimate } from "@server/slicer";
 import type { CopyView, FinishedStatus, JobPage, JobQuery, JobSort, JobView, PartView, Person, PlateRef, QueueRow, QueueView } from "@shared/api";
 import { filamentById } from "@shared/filaments";
+import type { Quota } from "@shared/quota";
 import {
   HOLDING_PLATE_STATUSES,
   JOB_FILTERS,
@@ -202,7 +204,8 @@ export function toPartView(jobCode: string, part: LoadedJob["parts"][number]): P
   };
 }
 
-export function toJobView(loaded: LoadedJob, places: Map<string, number>): JobView {
+/** `ownerQuota` is only for admins looking at a member's print (see memberQuotas); everyone else gets null. */
+export function toJobView(loaded: LoadedJob, places: Map<string, number>, ownerQuota: Quota | null = null): JobView {
   const { job, owner } = loaded;
   const parts = loaded.parts.map((p) => toPartView(job.code, p));
   const counts = addCounts(parts.map((p) => p.counts));
@@ -236,6 +239,7 @@ export function toJobView(loaded: LoadedJob, places: Map<string, number>): JobVi
     plates: [...plateList.values()].sort((a, b) => a.at - b.at).map(({ code, status }) => ({ code, status })),
     grams: known.length ? known.reduce((g, p) => g + p.grams! * p.quantity, 0) : null,
     demo: job.demo,
+    ownerQuota,
     createdAt: job.createdAt.toISOString(),
     updatedAt: job.updatedAt.toISOString(),
     doneAt: doneAt?.toISOString() ?? null,
@@ -282,7 +286,9 @@ const SORTS: Record<JobSort, (a: JobView, b: JobView) => number> = {
 export async function listJobs(query: JobQuery, who: User): Promise<JobPage> {
   const scope = who.role === "admin" && query.scope === "all" ? "all" : "mine";
   const [loaded, places] = await Promise.all([loadJobs(scope === "mine" ? eq(jobs.ownerId, who.id) : undefined), queuePlaceMap()]);
-  let views = loaded.map((l) => toJobView(l, places));
+  // Admins see how much filament each member has used, on their prints; looked up once for all owners.
+  const quotas = who.role === "admin" ? await memberQuotas(loaded.map((l) => l.job.ownerId)) : new Map<string, Quota>();
+  let views = loaded.map((l) => toJobView(l, places, quotas.get(l.job.ownerId) ?? null));
 
   if (query.q) views = views.filter((v) => matchesSearch(v, query.q!));
   if (query.owner) views = views.filter((v) => v.owner.code === normaliseCode(query.owner!));
@@ -311,7 +317,9 @@ export async function findJob(code: string, who: User): Promise<LoadedJob | null
 
 export async function viewJobByCode(code: string, who: User): Promise<JobView | null> {
   const loaded = await findJob(code, who);
-  return loaded ? toJobView(loaded, await queuePlaceMap()) : null;
+  if (!loaded) return null;
+  const quotas = who.role === "admin" ? await memberQuotas([loaded.job.ownerId]) : new Map<string, Quota>();
+  return toJobView(loaded, await queuePlaceMap(), quotas.get(loaded.job.ownerId) ?? null);
 }
 
 /* ---------- the queue ---------- */

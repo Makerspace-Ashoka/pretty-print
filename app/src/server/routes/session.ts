@@ -27,7 +27,7 @@ export const sessionRoutes = new Hono()
     if (!row) throw new HttpError(404, "That account is not here any more.");
     await signOut(c);
     await signIn(c, row.id);
-    return c.json(toMe(row) satisfies Me, 201);
+    return c.json((await toMe(row)) satisfies Me, 201);
   })
   .delete("/", async (c) => {
     await signOut(c);
@@ -35,12 +35,12 @@ export const sessionRoutes = new Hono()
   });
 
 export const meRoutes = new Hono()
-  .get("/", async (c) => c.json(toMe(await viewer(c)) satisfies Me))
+  .get("/", async (c) => c.json(await toMe(await viewer(c)) satisfies Me))
   .patch("/", async (c) => {
     const me = await viewer(c);
     const { buddyOn } = await body(c, MeChange);
     const [row] = await db.update(users).set({ buddyOn }).where(eq(users.id, me.id)).returning();
-    return c.json(toMe(row!) satisfies Me);
+    return c.json((await toMe(row!)) satisfies Me);
   })
   /** Redo your avatar, once: the first save wins and locks it for good. */
   .put("/avatar", async (c) => {
@@ -52,5 +52,5 @@ export const meRoutes = new Hono()
       .where(and(eq(users.id, me.id), isNull(users.avatarSeed)))
       .returning();
     if (!row) throw new HttpError(409, "Your avatar is already set.");
-    return c.json(toMe(row) satisfies Me);
+    return c.json((await toMe(row)) satisfies Me);
   });

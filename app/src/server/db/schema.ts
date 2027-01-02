@@ -44,6 +44,10 @@ export const users = pgTable("users", {
   /** The seed of their chosen creature; null until they redo it (then it is the user id). Set once. */
   avatarSeed: text("avatar_seed"),
   demo: boolean("demo").notNull().default(false),
+  /** Their own filament limit in grams (members only); null follows the server's default. */
+  quotaGrams: integer("quota_grams"),
+  /** An admin removed their filament limit. */
+  quotaOff: boolean("quota_off").notNull().default(false),
   createdAt: created(),
 });
 

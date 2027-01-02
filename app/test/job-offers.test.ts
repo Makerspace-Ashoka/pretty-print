@@ -63,6 +63,7 @@ function job(code: string, state: JobView["state"], parts: PartView[], o: Partia
     plates: [],
     grams: null,
     demo: false,
+    ownerQuota: null,
     createdAt: "2026-12-01T00:00:00Z",
     updatedAt: "2026-12-01T00:00:00Z",
     doneAt: null,

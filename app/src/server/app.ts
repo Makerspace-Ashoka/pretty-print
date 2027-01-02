@@ -20,8 +20,8 @@ import { plateRoutes } from "@server/routes/plates";
 import { printerRoutes } from "@server/routes/printers";
 import { queueRoutes } from "@server/routes/queue";
 import { accountRoutes, meRoutes, sessionRoutes } from "@server/routes/session";
-import { rolesRoutes } from "@server/routes/roles";
 import { oidcRoutes } from "@server/routes/sign-in-oidc";
+import { usersRoutes } from "@server/routes/users";
 import { uploadRoutes } from "@server/routes/uploads";
 import { wrappedRoutes } from "@server/routes/wrapped";
 import { sameOriginOnly } from "@server/security/csrf";
@@ -71,7 +71,7 @@ const api = new Hono()
   .route("/me", meRoutes)
   // What a new print can be made in, from the printers' filament profiles.
   .get("/filaments", (c) => c.json(FILAMENTS))
-  .route("/roles", rolesRoutes(oidc))
+  .route("/users", usersRoutes(oidc))
   .route("/queue", queueRoutes)
   .route("/jobs", jobRoutes)
   .route("/parts", partRoutes)

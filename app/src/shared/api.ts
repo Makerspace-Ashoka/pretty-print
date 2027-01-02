@@ -1,6 +1,7 @@
 import type { RunFilament } from "./history";
 import type { PrinterBed } from "./geometry/printers";
 import type { ZMoves } from "./machine-settings";
+import type { Quota } from "./quota";
 import type { ModelFormat } from "./geometry/types";
 import type { PrinterState } from "./printer-state";
 import type { Accent, PrinterLook } from "./printer-look";
@@ -20,7 +21,8 @@ export type Size3 = { x: number; y: number; z: number };
 
 /* ---------- people ---------- */
 
-export type Me = { id: string; code: string; name: string; email: string; role: Role; buddyOn: boolean; avatar: string; avatarLocked: boolean };
+/** `quota`: their own filament limit and usage; members only (null for makers and admins). */
+export type Me = { id: string; code: string; name: string; email: string; role: Role; buddyOn: boolean; avatar: string; avatarLocked: boolean; quota: Quota | null };
 
 /** A test account on the sign-in screen. */
 export type Account = { id: string; code: string; name: string; role: Role; demo: boolean };
@@ -36,26 +38,29 @@ export type Person = { id: string; code: string; name: string; avatar: string };
 
 export type AvatarInput = { seed: string };
 
-/* ---------- roles (Settings, admins only) ---------- */
+/* ---------- users (Settings, admins only) ---------- */
 
-/** Where roles are kept: Zitadel (with a service token), this database, or Zitadel without a token (look only). */
-export type RoleSource = "zitadel" | "local" | "readonly";
-export type RoleRow = {
-  /** What PUT /api/roles/:key takes: the local user id, or `z:<zitadelUserId>` for someone with a grant who never signed in here. */
-  key: string;
-  /** The local user id; null if they never signed in. */
-  userId: string | null;
-  name: string;
-  email: string;
-  code: string | null;
-  /** Creature seed. */
-  avatar: string;
-  role: "admin" | "maker";
-  signedIn: boolean;
+/** One card on the Users page, sorted by name. */
+export type UserCard = { id: string; code: string; name: string; email: string; avatar: string; role: Role; quota: Quota; joinedAt: string };
+
+/** One of their prints in the side panel, newest first. */
+export type UserPrint = {
+  code: string;
+  title: string;
+  state: JobState;
+  status: JobStatus;
+  createdAt: string;
+  /** Grams this print counts towards their usage (0 when rejected or cancelled with nothing printed). Null while its files are still being weighed. */
+  grams: number | null;
+  /** False when it no longer counts (rejected or cancelled, with nothing printed). */
+  counted: boolean;
 };
-export type RolesView = { source: RoleSource; admins: RoleRow[]; makers: RoleRow[]; consoleUrl: string | null };
-export type RolePerson = { id: string; code: string; name: string; email: string; avatar: string; role: Role };
-export type RoleInput = { role: Role };
+
+/** GET /api/users/:code. */
+export type UserDetail = UserCard & { prints: UserPrint[] };
+
+/** GET /api/users: the cards, and where roles are given (Zitadel's console), when sign-in is through Zitadel. */
+export type UsersView = { users: UserCard[]; consoleUrl: string | null };
 
 /* ---------- uploads ---------- */
 
@@ -147,6 +152,8 @@ export type JobView = {
   /** Why an admin rejected the whole print, if they said (files rejected one by one carry their own reasons). */
   remarks: string | null;
   owner: Person;
+  /** The owner's filament limit and usage: admins only, and only when the owner is a member. Null otherwise. */
+  ownerQuota: Quota | null;
   parts: PartView[];
   /** All parts together. */
   counts: Counts;

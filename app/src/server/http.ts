@@ -10,6 +10,7 @@ import type { ZodType } from "zod";
 import { db } from "@server/db";
 import { sessions, users, type User } from "@server/db/schema";
 import { UUID_RE, sessionToken } from "@server/ids";
+import { quotaOf, usageFor } from "@server/quota";
 import { isHttps } from "@server/security/proxy";
 import type { Me } from "@shared/api";
 
@@ -101,7 +102,8 @@ export async function viewer(c: Context): Promise<User> {
   return user;
 }
 
-export const toMe = (user: User): Me => ({ id: user.id, code: user.code, name: user.name, email: user.email, role: user.role, buddyOn: user.buddyOn, avatar: user.avatarSeed ?? user.id, avatarLocked: user.avatarSeed != null });
+/** Who they are, with their filament limit when they are a member (one small query for what they have used). */
+export const toMe = async (user: User): Promise<Me> => ({ id: user.id, code: user.code, name: user.name, email: user.email, role: user.role, buddyOn: user.buddyOn, avatar: user.avatarSeed ?? user.id, avatarLocked: user.avatarSeed != null, quota: user.role === "member" ? quotaOf(user, (await usageFor([user.id])).get(user.id) ?? 0) : null });
 
 /** Everything behind this needs someone signed in. */
 export const signedIn: MiddlewareHandler = async (c, next) => {
