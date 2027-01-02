@@ -159,10 +159,10 @@ function BigCamera({ open, onClose, src, name, onBroken }: { open: boolean; onCl
     <Base.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Base.Portal>
         <Base.Overlay className="fixed inset-0 z-50 bg-black/85" />
-        <Base.Content aria-describedby={undefined} className="fixed inset-0 z-50 grid place-items-center p-3 outline-none sm:p-8" onClick={(e) => e.target === e.currentTarget && onClose()}>
+        <Base.Content aria-describedby={undefined} className="fixed inset-0 z-50 outline-none" onClick={(e) => e.target === e.currentTarget && onClose()}>
           <Base.Title className="sr-only">{`${name} camera`}</Base.Title>
-          <div className="relative h-full w-full">
-            <Feed src={src} name={name} onBroken={onBroken} />
+          <div className="absolute inset-3 sm:inset-8">
+            <Feed src={src} name={name} onBroken={onBroken} className="size-full object-contain" />
             <BareIcon icon="x" label="Close" onClick={onClose} className="absolute right-2 top-2" />
           </div>
         </Base.Content>
@@ -172,7 +172,7 @@ function BigCamera({ open, onClose, src, name, onBroken }: { open: boolean; onCl
 }
 
 /** The pictures themselves. Letting go of the address on the way out ends the stream at once; removing the <img> alone may not. */
-function Feed({ src, name, onBroken }: { src: string; name: string; onBroken: () => void }) {
+function Feed({ src, name, onBroken, className = "size-full bg-black object-contain" }: { src: string; name: string; onBroken: () => void; className?: string }) {
   const ref = useRef<HTMLImageElement>(null);
   const leaving = useRef(false);
   useEffect(() => {
@@ -190,7 +190,7 @@ function Feed({ src, name, onBroken }: { src: string; name: string; onBroken: ()
       alt={`Live camera of ${name}`}
       draggable={false}
       onError={() => !leaving.current && onBroken()}
-      className="size-full bg-black object-contain"
+      className={className}
     />
   );
 }
