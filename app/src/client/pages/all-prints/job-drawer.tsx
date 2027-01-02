@@ -11,6 +11,7 @@ import { Dialog, Drawer } from "@client/ui/overlay";
 import { FilamentChip } from "@client/ui/part-thumb";
 import { PixelIcon, type IconName } from "@client/ui/pixel/icons";
 import { BlocksKey, PrintProgress } from "@client/ui/progress";
+import { QuotaBar } from "@client/ui/quota-bar";
 import { NumberField, TextArea } from "@client/ui/fields";
 import { EmptyState, SpotArt } from "@client/ui/scene";
 import { Swatch } from "@client/ui/select";
@@ -23,6 +24,7 @@ import { FailPlateDialog, type FailablePlate } from "@client/pages/plates/fail-p
 import { PartEditor } from "./part-editor";
 import type { RejectTarget } from "./reject";
 import { canRejectFile } from "./menu";
+import { ownSlice } from "./owner-quota";
 import { canPlate, handLock, handRoom, hasWaiting, plural, rejectLock, rejectPrintLock } from "./rules";
 
 /* One 3D view at a time, and only once a drawer opens: three.js is heavy. */
@@ -113,16 +115,27 @@ function Body({ job, focus }: { job: JobView; focus: DrawerFocus | null }) {
   const reviewFiles = job.state === "review" && job.parts.length > 1;
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <Creature seed={job.owner.avatar} size={48} />
-        <div className="min-w-0 flex-1">
-          <div className="font-semibold">{job.owner.name}</div>
-          <div className="text-[0.86rem] text-quiet">
-            <span className="font-mono text-[0.8rem]">{job.owner.code}</span> · sent {relativeTime(job.createdAt)}
-            {job.doneAt && <> · done {relativeTime(job.doneAt)}</>}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Creature seed={job.owner.avatar} size={48} />
+          <div className="min-w-0 flex-1">
+            <div className="font-semibold">
+              {job.ownerQuota ? (
+                <Link to={`/settings/users?user=${encodeURIComponent(job.owner.code)}`} className="hover:underline">
+                  {job.owner.name}
+                </Link>
+              ) : (
+                job.owner.name
+              )}
+            </div>
+            <div className="text-[0.86rem] text-quiet">
+              <span className="font-mono text-[0.8rem]">{job.owner.code}</span> · sent {relativeTime(job.createdAt)}
+              {job.doneAt && <> · done {relativeTime(job.doneAt)}</>}
+            </div>
           </div>
+          {job.place != null && <Tag tone="flame">{placeInLine(job.place)}</Tag>}
         </div>
-        {job.place != null && <Tag tone="flame">{placeInLine(job.place)}</Tag>}
+        {job.ownerQuota && <QuotaBar quota={job.ownerQuota} size="m" {...ownSlice(job)} className="sm:pl-[3.75rem]" />}
       </div>
 
       {job.state === "review" && (

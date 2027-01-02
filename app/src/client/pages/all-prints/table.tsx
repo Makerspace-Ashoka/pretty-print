@@ -8,10 +8,12 @@ import { Creature } from "@client/ui/creature";
 import type { Column, Sort, SubRow } from "@client/ui/data-table";
 import { FilamentChip } from "@client/ui/part-thumb";
 import { CopyBlocks, PrintProgress } from "@client/ui/progress";
+import { QuotaBar } from "@client/ui/quota-bar";
 import { Swatch } from "@client/ui/select";
 import { Tip } from "@client/ui/tabs";
 
 import { partMenu, type PartMenuActions } from "./menu";
+import { ownSlice, quotaTip } from "./owner-quota";
 import { canPlate, partLock } from "./rules";
 import type { Selection } from "./selection";
 import { JobPicture, PartPicture, type DrawPart } from "./thumbs";
@@ -109,8 +111,17 @@ export function jobColumns(draw: DrawPart): Column<JobView>[] {
       cell: (j) => (
         <span className="flex items-center gap-2 whitespace-nowrap">
           <Creature seed={j.owner.avatar} size={24} still />
-          <span className="max-w-[7.5rem] truncate" title={j.owner.name}>
-            {j.owner.name}
+          <span className="flex min-w-0 flex-col gap-1">
+            <span className="max-w-[7.5rem] truncate" title={j.owner.name}>
+              {j.owner.name}
+            </span>
+            {j.ownerQuota && (
+              <Tip text={quotaTip(j.ownerQuota)}>
+                <span className="block">
+                  <QuotaBar quota={j.ownerQuota} size="s" {...ownSlice(j)} />
+                </span>
+              </Tip>
+            )}
           </span>
         </span>
       ),

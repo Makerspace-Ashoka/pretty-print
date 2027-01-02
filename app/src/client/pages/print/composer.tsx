@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { RequestError, useCreateJob } from "@client/lib/api";
 import { Button } from "@client/ui/button";
@@ -53,7 +53,7 @@ function whyNot(drafts: Draft[], title: string): { text: string; key?: string } 
  * cannot go on a plate until an admin approves it. Files sent before can be
  * used again there too.
  */
-export function Composer({ onSent, slicer = false }: { onSent: (job: JobView, plated: boolean) => void; slicer?: boolean }) {
+export function Composer({ onSent, onGrams, slicer = false }: { onSent: (job: JobView, plated: boolean) => void; /** The weighed grams of what is about to be sent, as it changes. */ onGrams?: (grams: number) => void; slicer?: boolean }) {
   const toast = useToast();
   const client = useQueryClient();
   const create = useCreateJob();
@@ -109,6 +109,7 @@ export function Composer({ onSent, slicer = false }: { onSent: (job: JobView, pl
   const copies = drafts.reduce((n, d) => n + d.quantity, 0);
   const weighed = drafts.every((d) => d.weight?.material === d.material && d.weight.grams != null);
   const grams = drafts.reduce((g, d) => g + (d.weight?.material === d.material ? (d.weight?.grams ?? 0) : 0) * d.quantity, 0);
+  useEffect(() => onGrams?.(grams), [grams, onGrams]);
 
   async function send(plate = slicer) {
     if (reason || sending) return;
