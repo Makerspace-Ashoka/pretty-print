@@ -139,7 +139,7 @@ export function LiveCamera({
 }
 
 /** An icon alone over the pictures: white with a dark edge, so it reads on any feed. */
-function BareIcon({ icon, label, onClick, className = "" }: { icon: "expand" | "x"; label: string; onClick?: () => void; className?: string }) {
+function BareIcon({ icon, label, onClick, className = "" }: { icon: "expand"; label: string; onClick?: () => void; className?: string }) {
   return (
     <button
       type="button"
@@ -153,17 +153,41 @@ function BareIcon({ icon, label, onClick, className = "" }: { icon: "expand" | "
   );
 }
 
-/** The feed as big as the window allows, over everything, with a cross to close it. */
+/**
+ * The feed as big as the window allows, over everything, with a cross to close it (and Esc). The frame around
+ * the picture shrinks to the picture itself, so the cross always sits on its top-right corner, never out on the black.
+ */
 function BigCamera({ open, onClose, src, name, onBroken }: { open: boolean; onClose: () => void; src: string; name: string; onBroken: () => void }) {
+  // Esc closes it, whatever else on the page listens for Esc.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open, onClose]);
+
   return (
     <Base.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Base.Portal>
         <Base.Overlay className="fixed inset-0 z-50 bg-black/85" />
-        <Base.Content aria-describedby={undefined} className="fixed inset-0 z-50 outline-none" onClick={(e) => e.target === e.currentTarget && onClose()}>
+        <Base.Content aria-describedby={undefined} className="fixed inset-0 z-50 grid place-items-center p-3 outline-none sm:p-8" onClick={(e) => e.target === e.currentTarget && onClose()}>
           <Base.Title className="sr-only">{`${name} camera`}</Base.Title>
-          <div className="absolute inset-3 sm:inset-8">
-            <Feed src={src} name={name} onBroken={onBroken} className="size-full object-contain" />
-            <BareIcon icon="x" label="Close" onClick={onClose} className="absolute right-2 top-2" />
+          <div className="relative max-h-full max-w-full">
+            <Feed src={src} name={name} onBroken={onBroken} className="block max-h-[calc(100dvh-1.5rem)] max-w-full object-contain sm:max-h-[calc(100dvh-4rem)]" />
+            <button
+              type="button"
+              aria-label="Close"
+              title="Close (Esc)"
+              onClick={onClose}
+              className="absolute right-2 top-2 grid size-10 cursor-pointer place-items-center rounded-full border-2 border-white bg-black/70 p-0 text-white shadow-[0_2px_8px_rgba(0,0,0,0.6)] transition-colors hover:bg-black/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            >
+              <PixelIcon name="x" size={20} />
+            </button>
           </div>
         </Base.Content>
       </Base.Portal>
